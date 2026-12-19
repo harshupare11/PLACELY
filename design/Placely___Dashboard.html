@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Career Hub Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&amp;family=Space+Grotesk:wght@300..700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-surface": "#213145",
+            "on-error": "#ffffff",
+            "surface-tint": "#0053db",
+            "surface": "#f8f9ff",
+            "primary-container": "#2563eb",
+            "surface-bright": "#f8f9ff",
+            "error-container": "#ffdad6",
+            "inverse-on-surface": "#eaf1ff",
+            "surface-dim": "#cbdbf5",
+            "on-primary-container": "#eeefff",
+            "surface-container": "#e5eeff",
+            "tertiary-container": "#6c6d6d",
+            "secondary-fixed-dim": "#c4c7c9",
+            "secondary": "#5c5f61",
+            "outline": "#737686",
+            "on-primary": "#ffffff",
+            "tertiary": "#535555",
+            "on-tertiary": "#ffffff",
+            "outline-variant": "#c3c6d7",
+            "surface-container-high": "#dce9ff",
+            "on-background": "#0b1c30",
+            "inverse-primary": "#b4c5ff",
+            "surface-container-lowest": "#ffffff",
+            "tertiary-fixed-dim": "#c6c6c7",
+            "on-error-container": "#93000a",
+            "surface-variant": "#d3e4fe",
+            "on-tertiary-fixed-variant": "#454747",
+            "on-tertiary-container": "#f0f0f0",
+            "background": "#f8f9ff",
+            "tertiary-fixed": "#e2e2e2",
+            "on-surface": "#0b1c30",
+            "on-secondary-container": "#626567",
+            "primary-fixed": "#dbe1ff",
+            "primary-fixed-dim": "#b4c5ff",
+            "on-tertiary-fixed": "#1a1c1c",
+            "secondary-container": "#e0e3e5",
+            "surface-container-highest": "#d3e4fe",
+            "on-secondary-fixed-variant": "#444749",
+            "error": "#ba1a1a",
+            "on-primary-fixed-variant": "#003ea8",
+            "secondary-fixed": "#e0e3e5",
+            "on-primary-fixed": "#00174b",
+            "on-surface-variant": "#434655",
+            "surface-container-low": "#eff4ff",
+            "on-secondary-fixed": "#191c1e",
+            "primary": "#004ac6",
+            "on-secondary": "#ffffff"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.125rem",
+            "lg": "0.25rem",
+            "xl": "0.5rem",
+            "full": "0.75rem"
+          },
+          "spacing": {
+            "space-xl": "2.5rem",
+            "space-md": "1rem",
+            "margin": "2rem",
+            "space-sm": "0.5rem",
+            "space-lg": "1.5rem",
+            "space-xs": "0.25rem",
+            "gutter": "1.5rem"
+          },
+          "fontFamily": {
+            "label-md": ["DM Sans"],
+            "body-lg": ["DM Sans"],
+            "headline-sm": ["Space Grotesk"],
+            "body-sm": ["DM Sans"],
+            "body-md": ["DM Sans"],
+            "headline-xl": ["Space Grotesk"],
+            "label-sm": ["DM Sans"],
+            "headline-lg": ["Space Grotesk"],
+            "headline-md": ["Space Grotesk"]
+          },
+          "fontSize": {
+            "label-md": ["14px", { "lineHeight": "20px", "fontWeight": "500" }],
+            "body-lg": ["18px", { "lineHeight": "28px", "fontWeight": "400" }],
+            "headline-sm": ["20px", { "lineHeight": "28px", "fontWeight": "500" }],
+            "body-sm": ["14px", { "lineHeight": "20px", "fontWeight": "400" }],
+            "body-md": ["16px", { "lineHeight": "24px", "fontWeight": "400" }],
+            "headline-xl": ["40px", { "lineHeight": "48px", "fontWeight": "700" }],
+            "label-sm": ["12px", { "lineHeight": "16px", "fontWeight": "500" }],
+            "headline-lg": ["32px", { "lineHeight": "40px", "fontWeight": "600" }],
+            "headline-md": ["24px", { "lineHeight": "32px", "fontWeight": "600" }]
+          }
+        },
+      },
+    }
+  </script>
+</head>
+<body class="bg-background text-on-background font-body-md antialiased min-h-screen flex">
+<!-- SideNavBar Component -->
+<aside class="hidden md:flex flex-col justify-between p-4 docked left-0 top-0 h-screen w-64 bg-surface-container-low dark:bg-inverse-surface border-r border-outline-variant dark:border-inverse-surface shadow-sm fixed z-30">
+<div class="flex flex-col gap-space-lg">
+<div class="flex items-center gap-space-sm px-2 py-space-sm">
+<div class="text-headline-md font-headline-md font-bold text-primary dark:text-inverse-primary">Career Hub</div>
+</div>
+<nav class="flex flex-col gap-space-xs">
+<!-- Active Nav Item -->
+<a class="flex items-center gap-space-md px-4 py-3 text-primary bg-surface-container-high dark:bg-secondary font-bold rounded-lg transition-all duration-200 text-label-md font-label-md" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">dashboard</span>
+<span>Dashboard</span>
+</a>
+<!-- Inactive Nav Items -->
+<a class="flex items-center gap-space-md px-4 py-3 text-on-surface-variant dark:text-surface-variant hover:bg-surface-variant dark:hover:bg-inverse-surface hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 text-label-md font-label-md rounded-lg" href="#">
+<span class="material-symbols-outlined">work</span>
+<span>Applications</span>
+</a>
+<a class="flex items-center gap-space-md px-4 py-3 text-on-surface-variant dark:text-surface-variant hover:bg-surface-variant dark:hover:bg-inverse-surface hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 text-label-md font-label-md rounded-lg" href="#">
+<span class="material-symbols-outlined">event</span>
+<span>Interviews</span>
+</a>
+<a class="flex items-center gap-space-md px-4 py-3 text-on-surface-variant dark:text-surface-variant hover:bg-surface-variant dark:hover:bg-inverse-surface hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 text-label-md font-label-md rounded-lg" href="#">
+<span class="material-symbols-outlined">description</span>
+<span>Resumes</span>
+</a>
+<a class="flex items-center gap-space-md px-4 py-3 text-on-surface-variant dark:text-surface-variant hover:bg-surface-variant dark:hover:bg-inverse-surface hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 text-label-md font-label-md rounded-lg" href="#">
+<span class="material-symbols-outlined">person</span>
+<span>Profile</span>
+</a>
+<a class="flex items-center gap-space-md px-4 py-3 text-on-surface-variant dark:text-surface-variant hover:bg-surface-variant dark:hover:bg-inverse-surface hover:text-on-surface dark:hover:text-inverse-on-surface transition-all duration-200 text-label-md font-label-md rounded-lg" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span>Settings</span>
+</a>
+</nav>
+</div>
+<div class="flex items-center gap-3 p-3 bg-surface-container rounded-xl border border-outline-variant/30">
+<img class="w-10 h-10 rounded-full object-cover" data-alt="A professional close-up portrait of a cheerful young diverse user with a warm smile, wearing smart casual attire against a clean, softly blurred modern office background with bright natural daylighting and a professional color palette." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAxijy8Z0FjoG9qpE74iP9P6c_0M7JCEI_ZXCF5WiX3y0BRTsWIYdMFcEbYjRDPMevUvAubdfNvZBC9BxhtZnow7zS2-TP1gAprC6Tco5X8-jYJkY0pe-UkaXOPXQdDSxjDA1Ci9liIDIGv58QpZ4S1XvkblMIbb2lQxuIkzocHRRI01sgr96yCB4928uR6QxYfEROikiyeLlZVqZVYinJbbbiwHGWl0OWKN2KxcWI"/>
+<div class="flex flex-col">
+<span class="text-label-md font-label-md font-bold text-on-surface">Alex Morgan</span>
+<span class="text-label-sm text-on-surface-variant">Pro Account</span>
+</div>
+</div>
+</aside>
+<!-- Main Content Wrapper -->
+<div class="flex-1 flex flex-col md:pl-64 min-w-0">
+<!-- TopAppBar Component -->
+<header class="docked top-0 w-full bg-surface dark:bg-inverse-surface border-b border-outline-variant dark:border-inverse-surface sticky z-20">
+<div class="flex justify-between items-center w-full px-8 py-4 max-w-7xl mx-auto">
+<div class="flex items-center gap-4">
+<div class="text-headline-md font-headline-md font-extrabold text-primary dark:text-inverse-primary">Dashboard</div>
+</div>
+<div class="flex items-center gap-4">
+<button class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-variant transition-all duration-200 relative">
+<span class="material-symbols-outlined">notifications</span>
+<span class="absolute top-1.5 right-1.5 w-2 h-2 bg-primary rounded-full"></span>
+</button>
+<div class="h-6 w-[1px] bg-outline-variant"></div>
+<div class="flex items-center gap-2">
+<span class="text-label-md font-label-md text-on-surface font-medium hidden sm:inline">Alex Morgan</span>
+<img class="w-8 h-8 rounded-full object-cover md:hidden" data-alt="A professional close-up portrait of a cheerful young diverse user with a warm smile, wearing smart casual attire against a clean, softly blurred modern office background with bright natural daylighting and a professional color palette." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD8TQcmrWBrBlS3lb9gNTwzLQYEk8rhzXei_zDYcP3-WM2arqhSamhBZPssldhMMMr7BB4mClki6_AYixz2sVfaEkX0-sp0pBglDZGt5Xz8TQu9r_NBWj90jeYtlHe4nYsa4K35EhXZfZnYMz3G0H3tY98S7nSIZSWCwaoeXq1l5-X77t2Rwg1K2_3d-w6TUbp5cIiAR27QXD6SysYb7eODm1oLXbMIz4dSp-yJ6ic"/>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Canvas Area -->
+<main class="flex-1 px-4 md:px-8 py-8 max-w-7xl w-full mx-auto flex flex-col gap-space-xl">
+<!-- Welcome Banner / Quick Actions Row -->
+<div class="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-space-md bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm">
+<div>
+<h1 class="text-headline-sm font-headline-sm text-on-surface mb-1">Welcome back, Alex! 👋</h1>
+<p class="text-body-sm text-on-surface-variant">You have 2 interviews upcoming this week. Keep up the great momentum.</p>
+</div>
+<div class="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+<button class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-on-primary rounded-lg text-label-md font-label-md hover:opacity-95 transition-all shadow-sm">
+<span class="material-symbols-outlined text-sm">add</span>
+<span>Add Application</span>
+</button>
+<button class="flex-1 lg:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-surface-container text-on-surface border border-outline-variant/50 rounded-lg text-label-md font-label-md hover:bg-surface-container-high transition-all">
+<span class="material-symbols-outlined text-sm">description</span>
+<span>Update Resume</span>
+</button>
+</div>
+</div>
+<!-- Personal Pipeline Summary Metrics -->
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+<!-- Metric 1 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col justify-between">
+<div class="flex items-center justify-between mb-4">
+<span class="text-label-md font-label-md text-on-surface-variant">Total Applications</span>
+<div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+<span class="material-symbols-outlined">work</span>
+</div>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="text-headline-lg font-headline-lg text-on-surface">34</span>
+<span class="text-label-sm text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded flex items-center gap-0.5">
+<span class="material-symbols-outlined text-xs">trending_up</span> +12% this month
+            </span>
+</div>
+</div>
+<!-- Metric 2 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col justify-between">
+<div class="flex items-center justify-between mb-4">
+<span class="text-label-md font-label-md text-on-surface-variant">Active Interviews</span>
+<div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+<span class="material-symbols-outlined">event</span>
+</div>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="text-headline-lg font-headline-lg text-on-surface">5</span>
+<span class="text-label-sm text-amber-700 bg-amber-50 px-2 py-0.5 rounded">2 scheduled today</span>
+</div>
+</div>
+<!-- Metric 3 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col justify-between">
+<div class="flex items-center justify-between mb-4">
+<span class="text-label-md font-label-md text-on-surface-variant">Response Rate</span>
+<div class="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+<span class="material-symbols-outlined">analytics</span>
+</div>
+</div>
+<div class="flex items-baseline gap-3">
+<span class="text-headline-lg font-headline-lg text-on-surface">68%</span>
+<span class="text-label-sm text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded flex items-center gap-0.5">
+<span class="material-symbols-outlined text-xs">trending_up</span> +5% vs avg
+            </span>
+</div>
+</div>
+</div>
+<!-- Status Count Breakdown Cards -->
+<div class="flex flex-col gap-4">
+<h2 class="text-headline-sm font-headline-sm text-on-surface">Application Pipeline</h2>
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+<!-- Applied -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="text-label-sm text-blue-700 bg-blue-50 px-2 py-0.5 rounded">Applied</span>
+<span class="material-symbols-outlined text-blue-600 text-sm">send</span>
+</div>
+<span class="text-headline-md font-headline-md text-on-surface">12</span>
+<span class="text-label-sm text-on-surface-variant">Awaiting review</span>
+</div>
+<!-- Shortlisted -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="text-label-sm text-purple-700 bg-purple-50 px-2 py-0.5 rounded">Shortlisted</span>
+<span class="material-symbols-outlined text-purple-600 text-sm">grade</span>
+</div>
+<span class="text-headline-md font-headline-md text-on-surface">8</span>
+<span class="text-label-sm text-on-surface-variant">Profile reviewed</span>
+</div>
+<!-- Interview -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="text-label-sm text-amber-700 bg-amber-50 px-2 py-0.5 rounded">Interview</span>
+<span class="material-symbols-outlined text-amber-600 text-sm">event_available</span>
+</div>
+<span class="text-headline-md font-headline-md text-on-surface">5</span>
+<span class="text-label-sm text-on-surface-variant">Rounds in progress</span>
+</div>
+<!-- Selected -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="text-label-sm text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">Selected</span>
+<span class="material-symbols-outlined text-emerald-600 text-sm">task_alt</span>
+</div>
+<span class="text-headline-md font-headline-md text-on-surface">2</span>
+<span class="text-label-sm text-on-surface-variant">Offers received</span>
+</div>
+<!-- Rejected -->
+<div class="bg-surface-container-lowest p-4 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col gap-2 col-span-2 sm:col-span-1">
+<div class="flex items-center justify-between">
+<span class="text-label-sm text-rose-700 bg-rose-50 px-2 py-0.5 rounded">Rejected</span>
+<span class="material-symbols-outlined text-rose-600 text-sm">cancel</span>
+</div>
+<span class="text-headline-md font-headline-md text-on-surface">7</span>
+<span class="text-label-sm text-on-surface-variant">Archived applications</span>
+</div>
+</div>
+</div>
+<!-- Two Column Layout: Upcoming Interviews & Recent Activity -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+<!-- Upcoming Interviews Section (2 Cols) -->
+<div class="lg:col-span-2 flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<h2 class="text-headline-sm font-headline-sm text-on-surface">Upcoming Interviews</h2>
+<a class="text-label-md text-primary font-label-md hover:underline" href="#">View all</a>
+</div>
+<div class="flex flex-col gap-4">
+<!-- Interview Card 1 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+<div class="flex items-start gap-4">
+<div class="w-12 h-12 rounded-xl bg-primary-container text-on-primary-container flex items-center justify-center font-headline-sm shrink-0">
+<span class="material-symbols-outlined">apartment</span>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<h3 class="text-headline-sm font-headline-sm text-on-surface text-base">Senior Frontend Engineer</h3>
+<span class="text-label-sm text-amber-700 bg-amber-50 px-2 py-0.5 rounded">Technical Round</span>
+</div>
+<p class="text-body-sm text-on-surface-variant">TechCorp Global • Remote</p>
+<div class="flex items-center gap-3 mt-1 text-label-sm text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-xs">schedule</span> Today, 2:30 PM</span>
+<span class="flex items-center gap-1 font-semibold text-primary"><span class="material-symbols-outlined text-xs">timer</span> Starts in 2h 15m</span>
+</div>
+</div>
+</div>
+<div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+<button class="px-3 py-1.5 bg-surface-container text-on-surface rounded-lg text-label-sm hover:bg-surface-container-high transition-all border border-outline-variant/40 flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">menu_book</span> Prep Kit
+                </button>
+<button class="px-4 py-1.5 bg-primary text-on-primary rounded-lg text-label-sm hover:opacity-95 transition-all shadow-sm">
+                  Join Call
+                </button>
+</div>
+</div>
+<!-- Interview Card 2 -->
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+<div class="flex items-start gap-4">
+<div class="w-12 h-12 rounded-xl bg-surface-container text-on-surface flex items-center justify-center font-headline-sm shrink-0">
+<span class="material-symbols-outlined">rocket</span>
+</div>
+<div class="flex flex-col gap-1">
+<div class="flex items-center gap-2">
+<h3 class="text-headline-sm font-headline-sm text-on-surface text-base">Product UI Designer</h3>
+<span class="text-label-sm text-purple-700 bg-purple-50 px-2 py-0.5 rounded">Portfolio Review</span>
+</div>
+<p class="text-body-sm text-on-surface-variant">Nexus Labs • San Francisco, CA</p>
+<div class="flex items-center gap-3 mt-1 text-label-sm text-on-surface-variant">
+<span class="flex items-center gap-1"><span class="material-symbols-outlined text-xs">schedule</span> Tomorrow, 10:00 AM</span>
+<span class="flex items-center gap-1 text-on-surface-variant"><span class="material-symbols-outlined text-xs">timer</span> In 1 day</span>
+</div>
+</div>
+</div>
+<div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+<button class="px-3 py-1.5 bg-surface-container text-on-surface rounded-lg text-label-sm hover:bg-surface-container-high transition-all border border-outline-variant/40 flex items-center gap-1">
+<span class="material-symbols-outlined text-xs">menu_book</span> Prep Kit
+                </button>
+<button class="px-4 py-1.5 bg-surface-container text-on-surface border border-outline-variant/50 rounded-lg text-label-sm hover:bg-surface-container-high transition-all">
+                  Reschedule
+                </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Recent Activity Feed (1 Col) -->
+<div class="flex flex-col gap-4">
+<div class="flex items-center justify-between">
+<h2 class="text-headline-sm font-headline-sm text-on-surface">Recent Activity</h2>
+<span class="text-label-sm text-on-surface-variant">Live Feed</span>
+</div>
+<div class="bg-surface-container-lowest p-6 rounded-xl border border-outline-variant/30 shadow-sm flex flex-col gap-6">
+<!-- Activity Item 1 -->
+<div class="flex items-start gap-3 relative pb-6 border-b border-outline-variant/20 last:border-b-0 last:pb-0">
+<div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-sm">task_alt</span>
+</div>
+<div class="flex flex-col gap-1">
+<p class="text-body-sm text-on-surface">Received job offer from <strong class="font-medium">Stellar Technologies</strong>.</p>
+<span class="text-label-sm text-on-surface-variant">2 hours ago</span>
+</div>
+</div>
+<!-- Activity Item 2 -->
+<div class="flex items-start gap-3 relative pb-6 border-b border-outline-variant/20 last:border-b-0 last:pb-0">
+<div class="w-8 h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-sm">event</span>
+</div>
+<div class="flex flex-col gap-1">
+<p class="text-body-sm text-on-surface">Scheduled interview for <strong class="font-medium">TechCorp Global</strong>.</p>
+<span class="text-label-sm text-on-surface-variant">Yesterday</span>
+</div>
+</div>
+<!-- Activity Item 3 -->
+<div class="flex items-start gap-3 relative pb-6 border-b border-outline-variant/20 last:border-b-0 last:pb-0">
+<div class="w-8 h-8 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-sm">send</span>
+</div>
+<div class="flex flex-col gap-1">
+<p class="text-body-sm text-on-surface">Applied to <strong class="font-medium">Apex Innovations</strong> as Full Stack Lead.</p>
+<span class="text-label-sm text-on-surface-variant">3 days ago</span>
+</div>
+</div>
+<!-- Activity Item 4 -->
+<div class="flex items-start gap-3">
+<div class="w-8 h-8 rounded-full bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-sm">description</span>
+</div>
+<div class="flex flex-col gap-1">
+<p class="text-body-sm text-on-surface">Updated master resume v4.2 with cloud certs.</p>
+<span class="text-label-sm text-on-surface-variant">4 days ago</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</div>
+</body></html>

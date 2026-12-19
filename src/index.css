@@ -1,0 +1,99 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-inverse-surface: #213145;
+  --color-on-error: #ffffff;
+  --color-surface-tint: #0053db;
+  --color-surface: #f8f9ff;
+  --color-primary-container: #2563eb;
+  --color-surface-bright: #f8f9ff;
+  --color-error-container: #ffdad6;
+  --color-inverse-on-surface: #eaf1ff;
+  --color-surface-dim: #cbdbf5;
+  --color-on-primary-container: #eeefff;
+  --color-surface-container: #e5eeff;
+  --color-tertiary-container: #6c6d6d;
+  --color-secondary-fixed-dim: #c4c7c9;
+  --color-secondary: #5c5f61;
+  --color-outline: #737686;
+  --color-on-primary: #ffffff;
+  --color-tertiary: #535555;
+  --color-on-tertiary: #ffffff;
+  --color-outline-variant: #c3c6d7;
+  --color-surface-container-high: #dce9ff;
+  --color-on-background: #0b1c30;
+  --color-inverse-primary: #b4c5ff;
+  --color-surface-container-lowest: #ffffff;
+  --color-tertiary-fixed-dim: #c6c6c7;
+  --color-on-error-container: #93000a;
+  --color-surface-variant: #d3e4fe;
+  --color-on-tertiary-fixed-variant: #454747;
+  --color-on-tertiary-container: #f0f0f0;
+  --color-background: #f8f9ff;
+  --color-tertiary-fixed: #e2e2e2;
+  --color-on-surface: #0b1c30;
+  --color-on-secondary-container: #626567;
+  --color-primary-fixed: #dbe1ff;
+  --color-primary-fixed-dim: #b4c5ff;
+  --color-on-tertiary-fixed: #1a1c1c;
+  --color-secondary-container: #e0e3e5;
+  --color-surface-container-highest: #d3e4fe;
+  --color-on-secondary-fixed-variant: #444749;
+  --color-error: #ba1a1a;
+  --color-on-primary-fixed-variant: #003ea8;
+  --color-secondary-fixed: #e0e3e5;
+  --color-on-primary-fixed: #00174b;
+  --color-on-surface-variant: #434655;
+  --color-surface-container-low: #eff4ff;
+  --color-on-secondary-fixed: #191c1e;
+  --color-primary: #004ac6;
+  --color-on-secondary: #ffffff;
+
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-background);
+    color: var(--color-on-background);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .dark body {
+    background-color: #0b1524;
+    color: #eaf1ff;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.material-symbols-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

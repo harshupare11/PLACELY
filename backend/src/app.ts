@@ -1,0 +1,44 @@
+import express, { type Express } from 'express';
+import type { Logger } from './common/logger.js';
+import type { ModuleRouteMount } from './common/types.js';
+import type { AppConfig } from './config/env.js';
+import type { DatabaseClient } from './database/client.js';
+import { createCorsMiddleware } from './middleware/cors.js';
+import { createErrorHandler } from './middleware/error-handler.js';
+import { notFoundHandler } from './middleware/not-found.js';
+import { requestIdMiddleware } from './middleware/request-id.js';
+import { createRequestLoggerMiddleware } from './middleware/request-logger.js';
+import { createHealthRouter } from './routes/health.routes.js';
+import { createApiRouter } from './routes/index.js';
+
+export interface CreateAppOptions {
+  config: AppConfig;
+  logger: Logger;
+  dbClient: DatabaseClient;
+  modules?: ModuleRouteMount[];
+}
+
+/**
+ * Builds the Express application without binding a network port so tests can import it cleanly.
+ */
+export function createApp({ config, logger, dbClient, modules = [] }: CreateAppOptions): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use(requestIdMiddleware);
+  app.use(createRequestLoggerMiddleware(logger));
+  app.use(createCorsMiddleware(config.corsOrigins));
+  app.use(express.json({ limit: '100kb' }));
+  app.use(express.urlencoded({ extended: false }));
+
+  // Root health probe and versioned API routes
+  app.use('/health', createHealthRouter({ config, dbClient }));
+  app.use(config.apiPrefix, createApiRouter({ config, dbClient, modules }));
+
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(logger, config.isProduction));
+
+  return app;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Career Hub",
+  "description": "Personal career application tracker, interview preparation workspace, and resume library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
