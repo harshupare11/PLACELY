@@ -9,6 +9,7 @@ interface AdminPortalViewProps {
 export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps) {
   const {
     statusLoading,
+    backendReachable,
     configuredViaEnv,
     needsSetup,
     adminUser,
@@ -23,6 +24,7 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
     updateAdminConfig,
     changeAdminPassword,
     clearAuditLogs,
+    refreshStatus,
   } = useAdminAuth();
 
   const { applications, interviews, resumes, settings, updateSettings, showToast } =
@@ -171,6 +173,22 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
               </p>
             </div>
           </div>
+
+          {!backendReachable && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300/70 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+            >
+              <span>Backend API is unreachable. Start the backend server to sign in or claim admin.</span>
+              <button
+                type="button"
+                onClick={() => void refreshStatus()}
+                className="font-semibold underline shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {configuredViaEnv && (
             <div className="px-3.5 py-2.5 rounded-lg bg-surface-container-low dark:bg-slate-800/80 border border-outline-variant/60 dark:border-slate-700 text-xs text-on-surface-variant dark:text-slate-300 flex items-start gap-2">
@@ -456,7 +474,7 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
           </div>
         </div>
 
-        <div className="flex justify-end pt-2">
+            <div className="flex justify-end pt-2">
           <button
             type="submit"
             className="px-5 py-2.5 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container transition-colors shadow-sm"
@@ -464,6 +482,15 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
             Save Governance Settings
           </button>
         </div>
+        {authError && !pwModalOpen && (
+          <div
+            role="alert"
+            className="px-3.5 py-2.5 rounded-lg bg-error-container/70 dark:bg-rose-950/60 border border-error/30 text-xs font-medium text-on-error-container dark:text-rose-200 flex items-center gap-2"
+          >
+            <span className="material-symbols-outlined text-[16px] shrink-0">error</span>
+            <span>{authError}</span>
+          </div>
+        )}
       </form>
 
       {/* Server Audit Log Table */}

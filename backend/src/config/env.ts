@@ -1,9 +1,18 @@
+import crypto from 'node:crypto';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { ConfigurationError } from '../common/errors.js';
 
 export type NodeEnv = 'development' | 'test' | 'production';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent';
+
+export interface AdminRuntimeConfig {
+  passcode: string;
+  sessionSecret: string;
+  sessionTtlMs: number;
+  maxLoginAttempts: number;
+  lockWindowMs: number;
+}
 
 export interface AppConfig {
   nodeEnv: NodeEnv;
@@ -16,6 +25,7 @@ export interface AppConfig {
   databasePath: string;
   corsOrigins: string[];
   shutdownTimeoutMs: number;
+  admin: AdminRuntimeConfig;
 }
 
 const VALID_NODE_ENVS: ReadonlySet<NodeEnv> = new Set(['development', 'test', 'production']);
@@ -153,6 +163,50 @@ export function loadConfig(
     errors.push(err instanceof Error ? err.message : 'Invalid SHUTDOWN_TIMEOUT_MS');
   }
 
+  const adminPasscode = (envSource.ADMIN_PASSCODE ?? '').trim();
+
+  const rawSessionSecret = envSource.ADMIN_SESSION_SECRET?.trim();
+  if (rawSessionSecret !== undefined && rawSessionSecret.length > 0 && rawSessionSecret.length < 16) {
+    errors.push('Invalid ADMIN_SESSION_SECRET: must be at least 16 characters when set');
+  }
+  const adminSessionSecret =
+    rawSessionSecret && rawSessionSecret.length >= 16
+      ? rawSessionSecret
+      : crypto.randomBytes(32).toString('hex');
+
+  let adminSessionTtlMs = 8 * 60 * 60 * 1000;
+  try {
+    adminSessionTtlMs = parsePositiveInt(
+      envSource.ADMIN_SESSION_TTL_MS,
+      8 * 60 * 60 * 1000,
+      'ADMIN_SESSION_TTL_MS'
+    );
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : 'Invalid ADMIN_SESSION_TTL_MS');
+  }
+
+  let adminMaxLoginAttempts = 10;
+  try {
+    adminMaxLoginAttempts = parsePositiveInt(
+      envSource.ADMIN_MAX_LOGIN_ATTEMPTS,
+      10,
+      'ADMIN_MAX_LOGIN_ATTEMPTS'
+    );
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : 'Invalid ADMIN_MAX_LOGIN_ATTEMPTS');
+  }
+
+  let adminLockWindowMs = 15 * 60 * 1000;
+  try {
+    adminLockWindowMs = parsePositiveInt(
+      envSource.ADMIN_LOCK_WINDOW_MS,
+      15 * 60 * 1000,
+      'ADMIN_LOCK_WINDOW_MS'
+    );
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : 'Invalid ADMIN_LOCK_WINDOW_MS');
+  }
+
   if (errors.length > 0) {
     throw new ConfigurationError(`Invalid backend configuration:\n- ${errors.join('\n- ')}`, errors);
   }
@@ -168,5 +222,12 @@ export function loadConfig(
     databasePath,
     corsOrigins: parseCorsOrigins(envSource.CORS_ORIGIN),
     shutdownTimeoutMs,
+    admin: {
+      passcode: adminPasscode,
+      sessionSecret: adminSessionSecret,
+      sessionTtlMs: adminSessionTtlMs,
+      maxLoginAttempts: adminMaxLoginAttempts,
+      lockWindowMs: adminLockWindowMs,
+    },
   };
 }

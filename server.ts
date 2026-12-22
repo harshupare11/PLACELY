@@ -1,12 +1,14 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 
 const PORT = 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
+const BACKEND_URL = new URL(process.env.BACKEND_URL || 'http://127.0.0.1:4000');
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STORE_FILE = path.resolve(DATA_DIR, 'admin-store.json');
@@ -268,6 +270,45 @@ function isValidEmail(email: unknown): email is string {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+
+  // Forward modular /api/v1 requests to the standalone backend service before body parsing/Vite
+  app.use('/api/v1', (req: Request, res: Response) => {
+    const proxyHeaders: http.OutgoingHttpHeaders = {
+      ...req.headers,
+      host: BACKEND_URL.host,
+      'x-forwarded-for': req.ip || req.socket.remoteAddress || '',
+    };
+
+    const proxyReq = http.request(
+      {
+        protocol: BACKEND_URL.protocol,
+        hostname: BACKEND_URL.hostname,
+        port: BACKEND_URL.port || 80,
+        method: req.method,
+        path: req.originalUrl,
+        headers: proxyHeaders,
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+        proxyRes.pipe(res);
+      }
+    );
+
+    proxyReq.on('error', () => {
+      if (!res.headersSent) {
+        res.status(502).json({
+          success: false,
+          error: {
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Backend API service is unavailable. Ensure backend is running on port 4000.',
+          },
+        });
+      }
+    });
+
+    req.pipe(proxyReq);
+  });
+
   app.use(express.json({ limit: '100kb' }));
 
   // Public auth status endpoint (exposes zero credentials or hashes)

@@ -1,16 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { AdminConfigState, AdminUser, AuditLogEntry } from '../types/career';
-
-interface AdminStatusResponse {
-  configuredViaEnv: boolean;
-  needsSetup: boolean;
-  requireLoginOnLaunch: boolean;
-  accountTierOverride: string;
-  systemAnnouncement: string;
-}
+import { adminApi } from '../services/adminApi';
+import { ApiClientError } from '../services/apiClient';
+import type { AdminConfigState, AdminUser, AuditLogEntry } from '../types/career';
 
 interface AdminAuthContextValue {
   statusLoading: boolean;
+  backendReachable: boolean;
   configuredViaEnv: boolean;
   needsSetup: boolean;
   adminUser: AdminUser | null;
@@ -37,25 +32,47 @@ const DEFAULT_CONFIG: AdminConfigState = {
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiClientError) {
+    return err.message;
+  }
+  if (err instanceof TypeError) {
+    return 'Unable to reach backend server. Please verify it is running.';
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return fallback;
+}
+
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   // Token kept strictly in React memory (never persisted in localStorage/sessionStorage)
   const [token, setToken] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
 
   const [statusLoading, setStatusLoading] = useState(true);
+  const [backendReachable, setBackendReachable] = useState(true);
   const [configuredViaEnv, setConfiguredViaEnv] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [config, setConfig] = useState<AdminConfigState>(DEFAULT_CONFIG);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const clearAuthError = () => setAuthError(null);
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const clearSessionState = useCallback((message?: string) => {
+    setToken(null);
+    setAdminUser(null);
+    setAuditLogs([]);
+    if (message) {
+      setAuthError(message);
+    }
+  }, []);
 
   const refreshStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/status');
-      if (!res.ok) return;
-      const data = (await res.json()) as AdminStatusResponse;
+      const data = await adminApi.getStatus();
+      setBackendReachable(true);
       setConfiguredViaEnv(Boolean(data.configuredViaEnv));
       setNeedsSetup(Boolean(data.needsSetup));
       setConfig((prev) => ({
@@ -65,7 +82,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         systemAnnouncement: data.systemAnnouncement || '',
       }));
     } catch {
-      // Network unavailable
+      setBackendReachable(false);
     } finally {
       setStatusLoading(false);
     }
@@ -75,51 +92,38 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     void refreshStatus();
   }, [refreshStatus]);
 
-  const loadSessionData = useCallback(async (activeToken: string) => {
-    try {
-      const res = await fetch('/api/admin/session', {
-        headers: {
-          Authorization: `Bearer ${activeToken}`,
-        },
-      });
-      if (res.status === 401) {
-        setToken(null);
-        setAdminUser(null);
-        setAuditLogs([]);
+  const loadSessionData = useCallback(
+    async (activeToken: string): Promise<boolean> => {
+      try {
+        const data = await adminApi.getSession(activeToken);
+        setBackendReachable(true);
+        setAdminUser(data.admin);
+        setConfiguredViaEnv(Boolean(data.configuredViaEnv));
+        if (data.config) setConfig(data.config);
+        if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+        return true;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 401) {
+          clearSessionState();
+        }
         return false;
       }
-      if (!res.ok) return false;
-      const data = await res.json();
-      setAdminUser(data.admin);
-      setConfiguredViaEnv(Boolean(data.configuredViaEnv));
-      if (data.config) setConfig(data.config);
-      if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
+    },
+    [clearSessionState]
+  );
 
   const claimAdmin = async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
     try {
-      const res = await fetch('/api/admin/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Could not create admin account.');
-        return false;
-      }
+      const data = await adminApi.setup(email, password);
+      setBackendReachable(true);
       setToken(data.token);
       setAdminUser(data.admin);
       setNeedsSetup(false);
       await loadSessionData(data.token);
       return true;
-    } catch {
-      setAuthError('Unable to reach server. Please try again.');
+    } catch (err) {
+      setAuthError(extractErrorMessage(err, 'Could not create admin account.'));
       return false;
     }
   };
@@ -127,42 +131,27 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const loginAdmin = async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
     try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Invalid credentials.');
-        return false;
-      }
+      const data = await adminApi.login(email, password);
+      setBackendReachable(true);
       setToken(data.token);
       setAdminUser(data.admin);
       await loadSessionData(data.token);
       return true;
-    } catch {
-      setAuthError('Unable to reach server. Please try again.');
+    } catch (err) {
+      setAuthError(extractErrorMessage(err, 'Invalid credentials.'));
       return false;
     }
   };
 
   const logoutAdmin = async () => {
     const activeToken = token;
-    setToken(null);
-    setAdminUser(null);
-    setAuditLogs([]);
+    clearSessionState();
     setAuthError(null);
     if (!activeToken) return;
     try {
-      await fetch('/api/admin/logout', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${activeToken}`,
-        },
-      });
+      await adminApi.logout(activeToken);
     } catch {
-      // Ignore network errors on logout
+      // Session already cleared locally; ignore network errors on logout
     }
   };
 
@@ -172,30 +161,16 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     if (!token) return false;
     setAuthError(null);
     try {
-      const res = await fetch('/api/admin/config', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(partial),
-      });
-      if (res.status === 401) {
-        setToken(null);
-        setAdminUser(null);
-        setAuthError('Your admin session expired. Please sign in again.');
-        return false;
-      }
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Could not update admin configuration.');
-        return false;
-      }
+      const data = await adminApi.updateConfig(token, partial);
       if (data.config) setConfig(data.config);
       if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
       return true;
-    } catch {
-      setAuthError('Unable to update configuration.');
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        clearSessionState('Your admin session expired. Please sign in again.');
+        return false;
+      }
+      setAuthError(extractErrorMessage(err, 'Could not update admin configuration.'));
       return false;
     }
   };
@@ -207,53 +182,38 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     if (!token) return false;
     setAuthError(null);
     try {
-      const res = await fetch('/api/admin/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      if (res.status === 401 && !currentPassword) {
-        setToken(null);
-        setAdminUser(null);
-        return false;
-      }
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Could not update password.');
-        return false;
-      }
+      const data = await adminApi.changePassword(token, currentPassword, newPassword);
       if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
       return true;
-    } catch {
-      setAuthError('Unable to update password.');
+    } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 401 &&
+        err.details?.reason !== 'INVALID_CURRENT_PASSWORD'
+      ) {
+        clearSessionState('Your admin session expired. Please sign in again.');
+        return false;
+      }
+      setAuthError(extractErrorMessage(err, 'Could not update password.'));
       return false;
     }
   };
 
   const clearAuditLogs = async (): Promise<boolean> => {
     if (!token) return false;
+    setAuthError(null);
     try {
-      const res = await fetch('/api/admin/audit-logs', {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (res.status === 401) {
-        setToken(null);
-        setAdminUser(null);
+      const data = await adminApi.clearAuditLogs(token);
+      if (Array.isArray(data.auditLogs)) {
+        setAuditLogs(data.auditLogs);
+      }
+      return true;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        clearSessionState('Your admin session expired. Please sign in again.');
         return false;
       }
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.auditLogs)) {
-        setAuditLogs(data.auditLogs);
-        return true;
-      }
-      return false;
-    } catch {
+      setAuthError(extractErrorMessage(err, 'Could not clear audit logs.'));
       return false;
     }
   };
@@ -262,6 +222,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     <AdminAuthContext.Provider
       value={{
         statusLoading,
+        backendReachable,
         configuredViaEnv,
         needsSetup,
         adminUser,

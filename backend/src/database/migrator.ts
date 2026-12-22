@@ -20,10 +20,20 @@ export interface MigrationRunResult {
   totalApplied: number;
 }
 
-const DEFAULT_MIGRATIONS_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  'migrations'
-);
+function resolveDefaultMigrationsDir(): string {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const localMigrationsDir = path.resolve(currentDir, 'migrations');
+  if (fs.existsSync(localMigrationsDir)) {
+    return localMigrationsDir;
+  }
+  const srcFallbackDir = path.resolve(currentDir, '../../src/database/migrations');
+  if (fs.existsSync(srcFallbackDir)) {
+    return srcFallbackDir;
+  }
+  return localMigrationsDir;
+}
+
+const DEFAULT_MIGRATIONS_DIR = resolveDefaultMigrationsDir();
 
 /**
  * Ensures the internal migration tracking table exists.

@@ -8,6 +8,7 @@ import { createErrorHandler } from './middleware/error-handler.js';
 import { notFoundHandler } from './middleware/not-found.js';
 import { requestIdMiddleware } from './middleware/request-id.js';
 import { createRequestLoggerMiddleware } from './middleware/request-logger.js';
+import { createModuleMounts } from './modules/index.js';
 import { createHealthRouter } from './routes/health.routes.js';
 import { createApiRouter } from './routes/index.js';
 
@@ -33,9 +34,14 @@ export function createApp({ config, logger, dbClient, modules = [] }: CreateAppO
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: false }));
 
+  const registeredModules = [
+    ...createModuleMounts({ config, logger, dbClient }),
+    ...modules,
+  ];
+
   // Root health probe and versioned API routes
   app.use('/health', createHealthRouter({ config, dbClient }));
-  app.use(config.apiPrefix, createApiRouter({ config, dbClient, modules }));
+  app.use(config.apiPrefix, createApiRouter({ config, dbClient, modules: registeredModules }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(logger, config.isProduction));

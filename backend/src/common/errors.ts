@@ -1,6 +1,10 @@
 export type ErrorCode =
   | 'BAD_REQUEST'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
   | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'TOO_MANY_REQUESTS'
   | 'CONFIGURATION_ERROR'
   | 'DATABASE_ERROR'
   | 'SERVICE_UNAVAILABLE'
@@ -46,11 +50,55 @@ export class BadRequestError extends AppError {
   }
 }
 
+export class UnauthorizedError extends AppError {
+  constructor(message = 'Authentication required', details?: unknown) {
+    super({
+      statusCode: 401,
+      code: 'UNAUTHORIZED',
+      message,
+      details,
+    });
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = 'Access forbidden', details?: unknown) {
+    super({
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      message,
+      details,
+    });
+  }
+}
+
 export class NotFoundError extends AppError {
   constructor(message = 'Resource not found', details?: unknown) {
     super({
       statusCode: 404,
       code: 'NOT_FOUND',
+      message,
+      details,
+    });
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message = 'Resource conflict', details?: unknown) {
+    super({
+      statusCode: 409,
+      code: 'CONFLICT',
+      message,
+      details,
+    });
+  }
+}
+
+export class TooManyRequestsError extends AppError {
+  constructor(message = 'Too many requests', details?: unknown) {
+    super({
+      statusCode: 429,
+      code: 'TOO_MANY_REQUESTS',
       message,
       details,
     });

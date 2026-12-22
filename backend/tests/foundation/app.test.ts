@@ -101,7 +101,7 @@ describe('app foundation & HTTP endpoints', () => {
       assert.equal(body.data.status, 'ok');
       assert.equal(body.data.service, 'placely-backend');
       assert.equal(body.data.database.status, 'up');
-      assert.equal(body.data.database.appliedMigrations, 0);
+      assert.ok(body.data.database.appliedMigrations >= 1);
       assert.equal(body.meta.requestId, requestId);
     }
   });

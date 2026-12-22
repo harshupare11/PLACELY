@@ -2,9 +2,9 @@
 
 ## Overview
 
-This directory contains the shared backend foundation for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, and an automated foundation test suite.
+This directory contains the shared backend foundation and **Module 1 (Admin Authentication, Governance Config & Security Audit Log)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*` endpoints, and automated unit/integration tests.
 
-Business modules (authentication, applications, interviews, resumes, profile, admin migration, notifications) are intentionally deferred and will be added module-by-module inside `src/modules/`.
+Remaining business modules (user/profile, applications, interviews, resumes, notifications, AI) are deferred and will be added module-by-module inside `src/modules/`.
 
 ## Technology Stack
 
@@ -28,8 +28,9 @@ backend/
     routes/           # Central API router and health check route
     app.ts            # Importable Express app factory (no network listener)
     server.ts         # Process entry point, DB startup, server bind, graceful shutdown
-  tests/
-    foundation/       # Automated tests for config, logger, database, routing, health, and errors
+    tests/
+      foundation/     # Automated tests for config, logger, database, routing, health, and errors
+      modules/admin/  # Automated unit, validation, security, and HTTP API tests for Admin module
   .env.example        # Local development environment template
   package.json        # Package metadata, dependencies, and scripts
   tsconfig.json       # Type-checking config
@@ -68,6 +69,11 @@ Supported environment variables:
 - `DATABASE_PATH`: SQLite file path or `:memory:` (default: `./data/placely.db`)
 - `CORS_ORIGIN`: Comma-separated allowed origins or `*` (default: `http://localhost:3000`)
 - `SHUTDOWN_TIMEOUT_MS`: Graceful shutdown timeout in ms (default: `10000`)
+- `ADMIN_PASSCODE`: Optional server-side admin passcode (when set, disables first-run claim & password rotation)
+- `ADMIN_SESSION_SECRET`: HMAC signing key for admin bearer tokens (`>=16` chars when set; recommended in production so sessions survive restarts)
+- `ADMIN_SESSION_TTL_MS`: Admin token lifetime in ms (default: `28800000`)
+- `ADMIN_MAX_LOGIN_ATTEMPTS`: Failed login attempts before temporary lockout (default: `10`)
+- `ADMIN_LOCK_WINDOW_MS`: Lockout window duration in ms (default: `900000`)
 
 ## Running Locally
 
@@ -137,7 +143,7 @@ Foundation tests use Node's built-in test runner (`node:test`) with `tsx` and ep
 
 ### Module Layout & Registration
 
-Add each new feature under `src/modules/<module-name>/` using only the layers it needs (for example `routes.ts`, `controller.ts`, `service.ts`, `repository.ts`, `schema.ts`, and tests), and pass its router in the `modules` array when calling `createApiRouter` / `createApp`:
+Add each new feature under `src/modules/<module-name>/` using only the layers it needs (for example `routes.ts`, `controller.ts`, `service.ts`, `repository.ts`, `schema.ts`, and tests), and register its mount in `src/modules/index.ts` (alongside `admin`):
 
 ```ts
 { prefix: '/applications', router: applicationsRouter }

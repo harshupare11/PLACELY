@@ -22,3 +22,11 @@
   - Health endpoint is exposed at both `GET /health` and `GET /api/v1/health`, returning `200` when SQLite is ready or `503` (`SERVICE_UNAVAILABLE`) when disconnected/unhealthy.
   - Success responses use `{ "success": true, "data": ..., "meta": { "requestId": "..." } }`.
   - Error responses use `{ "success": false, "error": { "code": "...", "message": "...", "requestId": "...", "details": ... } }`.
+
+## 6. Module 1: Admin Persistence, Revocation & Proxy Integration
+- **Context:** Legacy admin state lived in `.data/admin-store.json` with in-memory revocation/lockout maps on `server.ts`.
+- **Decision:**
+  - Migrated admin accounts, singleton governance config, audit logs (capped at 500 retained entries), revoked token `jti`s, and login brute-force attempt counters into SQLite via `0001_admin_module.sql`.
+  - Returned `error.details.reason = 'INVALID_CURRENT_PASSWORD'` on wrong password during rotation so the frontend cleanly distinguishes wrong current password from an expired bearer session.
+  - Added `/api/v1` reverse-proxying in `vite.config.ts` and root `server.ts` targeting `BACKEND_URL` (`http://127.0.0.1:4000`) so the frontend works seamlessly via port `3000` or direct `VITE_API_BASE_URL`.
+
