@@ -161,10 +161,10 @@ function CareerHubShell() {
 
 export default function App() {
   return (
-    <CareerProvider>
-      <AdminAuthProvider>
+    <AdminAuthProvider>
+      <CareerProvider>
         <CareerHubShell />
-      </AdminAuthProvider>
-    </CareerProvider>
+      </CareerProvider>
+    </AdminAuthProvider>
   );
 }

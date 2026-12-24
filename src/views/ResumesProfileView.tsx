@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Avatar } from '../components/Avatar';
 import { useCareer } from '../store/CareerContext';
-import { SkillGroup } from '../types/career';
+import { EducationItem, SkillGroup } from '../types/career';
 import { downloadResumeFile } from '../utils/formatters';
 
 interface ResumesProfileViewProps {
@@ -14,12 +14,17 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
     education,
     skillGroups,
     settings,
+    profileLoading,
+    profileError,
+    refreshProfile,
     uploadResume,
     setPrimaryResume,
     deleteResume,
     addEducation,
+    updateEducation,
     deleteEducation,
     updateSkillGroups,
+    updateSettings,
     setActiveTab,
     showToast,
   } = useCareer();
@@ -28,17 +33,29 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [targetRoleInput, setTargetRoleInput] = useState('');
 
+  // Profile Edit Modal State
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileName, setProfileName] = useState(settings.name);
+  const [profileEmail, setProfileEmail] = useState(settings.email);
+  const [profileHeadline, setProfileHeadline] = useState(settings.headline);
+  const [profileLocation, setProfileLocation] = useState(settings.location);
+  const [profileSaving, setProfileSaving] = useState(false);
+
   // Education Modal State
   const [eduModalOpen, setEduModalOpen] = useState(false);
+  const [editingEduId, setEditingEduId] = useState<string | null>(null);
   const [degree, setDegree] = useState('');
   const [institution, setInstitution] = useState('');
   const [period, setPeriod] = useState('');
   const [eduDetails, setEduDetails] = useState('');
+  const [eduSaving, setEduSaving] = useState(false);
 
   // Skills Modal State
   const [skillsModalOpen, setSkillsModalOpen] = useState(false);
   const [skillsDraft, setSkillsDraft] = useState<SkillGroup[]>(skillGroups);
   const [newSkillText, setNewSkillText] = useState<Record<string, string>>({});
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [skillsSaving, setSkillsSaving] = useState(false);
 
   const processFile = (file: File) => {
     const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
@@ -76,25 +93,95 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
     if (file) processFile(file);
   };
 
-  const handleAddEducation = (e: React.FormEvent) => {
+  const openProfileEditor = () => {
+    setProfileName(settings.name);
+    setProfileEmail(settings.email);
+    setProfileHeadline(settings.headline);
+    setProfileLocation(settings.location);
+    setProfileModalOpen(true);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!degree.trim() || !institution.trim()) return;
-    addEducation({
-      degree: degree.trim(),
-      institution: institution.trim(),
-      period: period.trim() || 'Present',
-      details: eduDetails.trim(),
+    if (!profileName.trim() || !profileEmail.trim()) return;
+    setProfileSaving(true);
+    const ok = await updateSettings({
+      name: profileName.trim(),
+      email: profileEmail.trim(),
+      headline: profileHeadline.trim(),
+      location: profileLocation.trim(),
     });
+    setProfileSaving(false);
+    if (ok) {
+      setProfileModalOpen(false);
+      showToast('Profile updated');
+    }
+  };
+
+  const openAddEducationModal = () => {
+    setEditingEduId(null);
     setDegree('');
     setInstitution('');
     setPeriod('');
     setEduDetails('');
-    setEduModalOpen(false);
+    setEduModalOpen(true);
+  };
+
+  const openEditEducationModal = (edu: EducationItem) => {
+    setEditingEduId(edu.id);
+    setDegree(edu.degree);
+    setInstitution(edu.institution);
+    setPeriod(edu.period);
+    setEduDetails(edu.details);
+    setEduModalOpen(true);
+  };
+
+  const handleSaveEducation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!degree.trim() || !institution.trim()) return;
+    setEduSaving(true);
+    const payload = {
+      degree: degree.trim(),
+      institution: institution.trim(),
+      period: period.trim() || 'Present',
+      details: eduDetails.trim(),
+    };
+    const ok = editingEduId
+      ? await updateEducation(editingEduId, payload)
+      : await addEducation(payload);
+    setEduSaving(false);
+    if (ok) {
+      setEditingEduId(null);
+      setDegree('');
+      setInstitution('');
+      setPeriod('');
+      setEduDetails('');
+      setEduModalOpen(false);
+    }
   };
 
   const openSkillsEditor = () => {
     setSkillsDraft(skillGroups.map((g) => ({ ...g, skills: [...g.skills] })));
+    setNewCategoryName('');
     setSkillsModalOpen(true);
+  };
+
+  const handleAddCategory = () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    if (skillsDraft.some((g) => g.category.toLowerCase() === trimmed.toLowerCase())) {
+      showToast('Skill category already exists');
+      return;
+    }
+    setSkillsDraft((prev) => [
+      ...prev,
+      { id: `sg-${Date.now()}`, category: trimmed, skills: [] },
+    ]);
+    setNewCategoryName('');
+  };
+
+  const handleRemoveCategory = (groupId: string) => {
+    setSkillsDraft((prev) => prev.filter((g) => g.id !== groupId));
   };
 
   const handleAddSkillToGroup = (groupId: string) => {
@@ -119,28 +206,61 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
   };
 
   const profileHeaderSection = mode === 'profile' && (
-    <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-6 md:p-8 border border-outline-variant dark:border-slate-800 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-      <div className="flex items-center gap-5">
-        <Avatar name={settings.name} sizeClass="w-16 h-16" />
-        <div>
-          <h2 className="text-2xl font-display font-bold text-on-surface dark:text-slate-100">
-            {settings.name}
-          </h2>
-          <p className="text-sm font-medium text-primary dark:text-inverse-primary">
-            {settings.headline}
-          </p>
-          <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1">
-            {settings.location} · {settings.email} · {settings.accountTier}
-          </p>
+    <section className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-6 md:p-8 border border-outline-variant dark:border-slate-800 shadow-sm flex flex-col gap-4">
+      {profileError && (
+        <div
+          role="alert"
+          className="px-3.5 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300/70 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+        >
+          <span>{profileError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshProfile()}
+            className="font-semibold underline shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+        <div className="flex items-center gap-5">
+          <Avatar name={settings.name} sizeClass="w-16 h-16" />
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-2xl font-display font-bold text-on-surface dark:text-slate-100">
+                {settings.name}
+              </h2>
+              {profileLoading && (
+                <span className="text-xs text-on-surface-variant dark:text-slate-400">
+                  Syncing...
+                </span>
+              )}
+            </div>
+            <p className="text-sm font-medium text-primary dark:text-inverse-primary">
+              {settings.headline || 'Add a professional headline'}
+            </p>
+            <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1">
+              {settings.location || 'Location not set'} · {settings.email} · {settings.accountTier}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={openProfileEditor}
+            className="px-4 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container transition-colors whitespace-nowrap"
+          >
+            Edit Profile
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className="px-4 py-2 rounded-lg border border-outline-variant dark:border-slate-700 text-sm font-medium text-on-surface dark:text-slate-200 hover:bg-surface-variant dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+          >
+            Account Settings
+          </button>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => setActiveTab('settings')}
-        className="px-4 py-2 rounded-lg border border-outline-variant dark:border-slate-700 text-sm font-medium text-on-surface dark:text-slate-200 hover:bg-surface-variant dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-      >
-        Edit Account Info
-      </button>
     </section>
   );
 
@@ -345,7 +465,7 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
           </h2>
           <button
             type="button"
-            onClick={() => setEduModalOpen(true)}
+            onClick={openAddEducationModal}
             title="Add Education"
             aria-label="Add Education"
             className="p-2 rounded-lg hover:bg-surface-variant dark:hover:bg-slate-800 text-primary dark:text-inverse-primary transition-colors"
@@ -355,37 +475,54 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
         </div>
 
         <div className="flex flex-col gap-6">
-          {education.map((edu) => (
-            <div key={edu.id} className="flex gap-4 items-start justify-between group">
-              <div className="flex gap-4 items-start">
-                <div className="w-10 h-10 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center text-primary dark:text-inverse-primary mt-0.5 shrink-0">
-                  <span className="material-symbols-outlined">school</span>
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-on-surface dark:text-slate-100">
-                    {edu.degree}
-                  </h3>
-                  <p className="text-sm text-on-surface-variant dark:text-slate-400">
-                    {edu.institution} · {edu.period}
-                  </p>
-                  {edu.details && (
-                    <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1">
-                      {edu.details}
+          {education.length === 0 ? (
+            <div className="p-6 text-center rounded-xl border border-dashed border-outline-variant dark:border-slate-700 text-sm text-on-surface-variant dark:text-slate-400">
+              No education entries added yet. Click + to add a degree or certification.
+            </div>
+          ) : (
+            education.map((edu) => (
+              <div key={edu.id} className="flex gap-4 items-start justify-between group">
+                <div className="flex gap-4 items-start">
+                  <div className="w-10 h-10 rounded-lg bg-surface-container dark:bg-slate-800 flex items-center justify-center text-primary dark:text-inverse-primary mt-0.5 shrink-0">
+                    <span className="material-symbols-outlined">school</span>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-on-surface dark:text-slate-100">
+                      {edu.degree}
+                    </h3>
+                    <p className="text-sm text-on-surface-variant dark:text-slate-400">
+                      {edu.institution} · {edu.period}
                     </p>
-                  )}
+                    {edu.details && (
+                      <p className="text-xs text-on-surface-variant dark:text-slate-400 mt-1">
+                        {edu.details}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditEducationModal(edu)}
+                    title="Edit entry"
+                    aria-label={`Edit ${edu.degree}`}
+                    className="p-1.5 rounded-lg opacity-70 hover:opacity-100 text-on-surface-variant hover:text-primary transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteEducation(edu.id)}
+                    title="Remove entry"
+                    aria-label={`Remove ${edu.degree}`}
+                    className="p-1.5 rounded-lg opacity-70 hover:opacity-100 text-on-surface-variant hover:text-error transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">delete</span>
+                  </button>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => deleteEducation(edu.id)}
-                title="Remove entry"
-                aria-label={`Remove ${edu.degree}`}
-                className="p-1.5 rounded-lg opacity-60 hover:opacity-100 text-on-surface-variant hover:text-error transition-all"
-              >
-                <span className="material-symbols-outlined text-[18px]">delete</span>
-              </button>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </section>
 
@@ -407,23 +544,29 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
         </div>
 
         <div className="flex flex-col gap-4">
-          {skillGroups.map((group) => (
-            <div key={group.id}>
-              <p className="text-xs font-medium text-on-surface-variant dark:text-slate-400 mb-2">
-                {group.category}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {group.skills.map((skill) => (
-                  <span
-                    key={skill}
-                    className="px-3 py-1 bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-slate-200 rounded-lg text-xs font-bold"
-                  >
-                    {skill}
-                  </span>
-                ))}
-              </div>
+          {skillGroups.length === 0 ? (
+            <div className="p-6 text-center rounded-xl border border-dashed border-outline-variant dark:border-slate-700 text-sm text-on-surface-variant dark:text-slate-400">
+              No skill categories configured yet. Click the edit icon to add your core skills.
             </div>
-          ))}
+          ) : (
+            skillGroups.map((group) => (
+              <div key={group.id}>
+                <p className="text-xs font-medium text-on-surface-variant dark:text-slate-400 mb-2">
+                  {group.category}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {group.skills.map((skill) => (
+                    <span
+                      key={skill}
+                      className="px-3 py-1 bg-surface-container-low dark:bg-slate-800 text-on-surface dark:text-slate-200 rounded-lg text-xs font-bold"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </section>
     </div>
@@ -445,13 +588,103 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
         </>
       )}
 
-      {/* Add Education Modal */}
+      {/* Edit Profile Modal */}
+      {profileModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px]">
+          <div className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-xl border border-outline-variant dark:border-slate-700 shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant dark:border-slate-800">
+              <h3 className="font-display font-bold text-lg text-on-surface dark:text-slate-100">
+                Edit Profile
+              </h3>
+              <button
+                type="button"
+                onClick={() => setProfileModalOpen(false)}
+                className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-variant dark:hover:bg-slate-800"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <form onSubmit={handleSaveProfile} className="p-6 flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={100}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  className="px-3 py-2.5 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-sm text-on-surface dark:text-slate-100"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  required
+                  maxLength={120}
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
+                  className="px-3 py-2.5 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-sm text-on-surface dark:text-slate-100"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+                  Professional Headline
+                </label>
+                <input
+                  type="text"
+                  maxLength={140}
+                  value={profileHeadline}
+                  onChange={(e) => setProfileHeadline(e.target.value)}
+                  placeholder="e.g. Senior Frontend & Product Engineer"
+                  className="px-3 py-2.5 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-sm text-on-surface dark:text-slate-100"
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+                  Location
+                </label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={profileLocation}
+                  onChange={(e) => setProfileLocation(e.target.value)}
+                  placeholder="e.g. San Francisco, CA"
+                  className="px-3 py-2.5 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-sm text-on-surface dark:text-slate-100"
+                />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setProfileModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-outline-variant dark:border-slate-700 text-sm font-medium text-on-surface dark:text-slate-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container disabled:opacity-60"
+                >
+                  {profileSaving ? 'Saving...' : 'Save Profile'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Education Modal */}
       {eduModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-[1px]">
           <div className="w-full max-w-md bg-surface-container-lowest dark:bg-slate-900 rounded-xl border border-outline-variant dark:border-slate-700 shadow-xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-outline-variant dark:border-slate-800">
               <h3 className="font-display font-bold text-lg text-on-surface dark:text-slate-100">
-                Add Education
+                {editingEduId ? 'Edit Education' : 'Add Education'}
               </h3>
               <button
                 type="button"
@@ -461,7 +694,7 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
                 <span className="material-symbols-outlined">close</span>
               </button>
             </div>
-            <form onSubmit={handleAddEducation} className="p-6 flex flex-col gap-4">
+            <form onSubmit={handleSaveEducation} className="p-6 flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <label className="text-sm font-medium text-on-surface dark:text-slate-200">
                   Degree / Program *
@@ -522,9 +755,10 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container"
+                  disabled={eduSaving}
+                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container disabled:opacity-60"
                 >
-                  Save Entry
+                  {eduSaving ? 'Saving...' : 'Save Entry'}
                 </button>
               </div>
             </form>
@@ -551,9 +785,18 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
             <div className="p-6 flex flex-col gap-5 max-h-[70vh] overflow-y-auto">
               {skillsDraft.map((group) => (
                 <div key={group.id} className="flex flex-col gap-2">
-                  <label className="text-xs font-bold text-on-surface-variant dark:text-slate-400">
-                    {group.category}
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-on-surface-variant dark:text-slate-400">
+                      {group.category}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCategory(group.id)}
+                      className="text-xs text-error hover:underline"
+                    >
+                      Remove Category
+                    </button>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {group.skills.map((skill) => (
                       <span
@@ -601,6 +844,28 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
                   </div>
                 </div>
               ))}
+              <div className="pt-3 border-t border-outline-variant dark:border-slate-800 flex gap-2">
+                <input
+                  type="text"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCategory();
+                    }
+                  }}
+                  placeholder="New skill category (e.g. Cloud & DevOps)"
+                  className="flex-1 px-3 py-2 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-xs text-on-surface dark:text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCategory}
+                  className="px-3 py-2 rounded-lg border border-outline-variant dark:border-slate-700 text-xs font-medium text-on-surface dark:text-slate-200 hover:bg-surface-variant dark:hover:bg-slate-800"
+                >
+                  + Category
+                </button>
+              </div>
             </div>
             <div className="flex justify-end gap-3 px-6 py-4 border-t border-outline-variant dark:border-slate-800">
               <button
@@ -612,13 +877,16 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  updateSkillGroups(skillsDraft);
-                  setSkillsModalOpen(false);
+                disabled={skillsSaving}
+                onClick={async () => {
+                  setSkillsSaving(true);
+                  const ok = await updateSkillGroups(skillsDraft);
+                  setSkillsSaving(false);
+                  if (ok) setSkillsModalOpen(false);
                 }}
-                className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container"
+                className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container disabled:opacity-60"
               >
-                Save Skills
+                {skillsSaving ? 'Saving...' : 'Save Skills'}
               </button>
             </div>
           </div>

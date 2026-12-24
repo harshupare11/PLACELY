@@ -14,6 +14,13 @@ export interface AdminRuntimeConfig {
   lockWindowMs: number;
 }
 
+export interface UserRuntimeConfig {
+  sessionSecret: string;
+  sessionTtlMs: number;
+  maxLoginAttempts: number;
+  lockWindowMs: number;
+}
+
 export interface AppConfig {
   nodeEnv: NodeEnv;
   isProduction: boolean;
@@ -26,6 +33,7 @@ export interface AppConfig {
   corsOrigins: string[];
   shutdownTimeoutMs: number;
   admin: AdminRuntimeConfig;
+  user: UserRuntimeConfig;
 }
 
 const VALID_NODE_ENVS: ReadonlySet<NodeEnv> = new Set(['development', 'test', 'production']);
@@ -207,6 +215,30 @@ export function loadConfig(
     errors.push(err instanceof Error ? err.message : 'Invalid ADMIN_LOCK_WINDOW_MS');
   }
 
+  const rawUserSessionSecret = envSource.USER_SESSION_SECRET?.trim();
+  if (
+    rawUserSessionSecret !== undefined &&
+    rawUserSessionSecret.length > 0 &&
+    rawUserSessionSecret.length < 16
+  ) {
+    errors.push('Invalid USER_SESSION_SECRET: must be at least 16 characters when set');
+  }
+  const userSessionSecret =
+    rawUserSessionSecret && rawUserSessionSecret.length >= 16
+      ? rawUserSessionSecret
+      : crypto.randomBytes(32).toString('hex');
+
+  let userSessionTtlMs = 24 * 60 * 60 * 1000;
+  try {
+    userSessionTtlMs = parsePositiveInt(
+      envSource.USER_SESSION_TTL_MS,
+      24 * 60 * 60 * 1000,
+      'USER_SESSION_TTL_MS'
+    );
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : 'Invalid USER_SESSION_TTL_MS');
+  }
+
   if (errors.length > 0) {
     throw new ConfigurationError(`Invalid backend configuration:\n- ${errors.join('\n- ')}`, errors);
   }
@@ -226,6 +258,12 @@ export function loadConfig(
       passcode: adminPasscode,
       sessionSecret: adminSessionSecret,
       sessionTtlMs: adminSessionTtlMs,
+      maxLoginAttempts: adminMaxLoginAttempts,
+      lockWindowMs: adminLockWindowMs,
+    },
+    user: {
+      sessionSecret: userSessionSecret,
+      sessionTtlMs: userSessionTtlMs,
       maxLoginAttempts: adminMaxLoginAttempts,
       lockWindowMs: adminLockWindowMs,
     },

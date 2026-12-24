@@ -259,4 +259,8 @@ export class AdminService {
       auditLogs: this.repository.listAuditLogs(50),
     };
   }
+
+  public recordSecurityEvent(actor: string, action: string, detail: string): void {
+    this.repository.appendAuditLog(actor, action, detail);
+  }
 }

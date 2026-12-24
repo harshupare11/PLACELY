@@ -1,6 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { profileApi } from '../services/profileApi';
 import { useAdminAuth } from '../store/AdminAuthContext';
 import { useCareer } from '../store/CareerContext';
+import type {
+  AdminManagedUser,
+  SupportRequestItem,
+  SupportRequestStatus,
+} from '../types/career';
 
 interface AdminPortalViewProps {
   standaloneGate?: boolean;
@@ -13,6 +19,7 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
     configuredViaEnv,
     needsSetup,
     adminUser,
+    authToken,
     isAuthenticated,
     config,
     auditLogs,
@@ -27,8 +34,17 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
     refreshStatus,
   } = useAdminAuth();
 
-  const { applications, interviews, resumes, settings, updateSettings, showToast } =
-    useCareer();
+  const {
+    applications,
+    interviews,
+    resumes,
+    settings,
+    refreshProfile,
+    showToast,
+  } = useCareer();
+
+  const [managedUsers, setManagedUsers] = useState<AdminManagedUser[]>([]);
+  const [supportTickets, setSupportTickets] = useState<SupportRequestItem[]>([]);
 
   // Auth form fields
   const [email, setEmail] = useState(settings.email || 'alex.m@example.com');
@@ -55,6 +71,28 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
     setAnnouncementDraft(config.systemAnnouncement);
     setTierDraft(config.accountTierOverride);
   }, [config]);
+
+  const loadAdminDirectoryAndTickets = useCallback(async () => {
+    if (!isAuthenticated || !authToken) {
+      setManagedUsers([]);
+      setSupportTickets([]);
+      return;
+    }
+    try {
+      const [usersRes, ticketsRes] = await Promise.all([
+        profileApi.listUsers(authToken),
+        profileApi.listSupportRequests(authToken, 'all'),
+      ]);
+      setManagedUsers(usersRes.users);
+      setSupportTickets(ticketsRes.supportRequests);
+    } catch {
+      // Non-fatal if secondary directory data fails
+    }
+  }, [isAuthenticated, authToken]);
+
+  useEffect(() => {
+    void loadAdminDirectoryAndTickets();
+  }, [loadAdminDirectoryAndTickets]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,8 +136,21 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
       accountTierOverride: tierDraft,
     });
     if (ok) {
-      updateSettings({ accountTier: tierDraft });
+      await refreshProfile();
       showToast('Admin governance settings updated');
+    }
+  };
+
+  const handleUpdateTicketStatus = async (id: string, status: SupportRequestStatus) => {
+    if (!authToken) return;
+    try {
+      const res = await profileApi.updateSupportRequestStatus(id, status, authToken);
+      setSupportTickets((prev) =>
+        prev.map((item) => (item.id === id ? res.supportRequest : item))
+      );
+      showToast(`Support ticket marked ${status}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update ticket status');
     }
   };
 
@@ -492,6 +543,90 @@ export function AdminPortalView({ standaloneGate = false }: AdminPortalViewProps
           </div>
         )}
       </form>
+
+      {/* Workspace Users & Support Requests Triage (Module 2 Cross-Module Integration) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-outline-variant dark:border-slate-800">
+            <h3 className="text-base font-display font-semibold text-on-surface dark:text-slate-100">
+              Workspace Profiles ({managedUsers.length})
+            </h3>
+            <p className="text-xs text-on-surface-variant dark:text-slate-400">
+              Registered and active workspace user accounts.
+            </p>
+          </div>
+          <div className="divide-y divide-outline-variant/50 dark:divide-slate-800 max-h-72 overflow-y-auto">
+            {managedUsers.length === 0 ? (
+              <div className="p-6 text-center text-sm text-on-surface-variant dark:text-slate-400">
+                No user accounts found.
+              </div>
+            ) : (
+              managedUsers.map((u) => (
+                <div key={u.id} className="px-6 py-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-on-surface dark:text-slate-100 truncate">
+                      {u.name}
+                    </div>
+                    <div className="text-xs text-on-surface-variant dark:text-slate-400 truncate">
+                      {u.email}
+                      {u.headline ? ` · ${u.headline}` : ''}
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-surface-container dark:bg-slate-800 text-on-surface-variant dark:text-slate-300 shrink-0">
+                    {u.hasPassword ? 'Password Set' : 'Workspace'}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-outline-variant dark:border-slate-800">
+            <h3 className="text-base font-display font-semibold text-on-surface dark:text-slate-100">
+              Support Requests ({supportTickets.length})
+            </h3>
+            <p className="text-xs text-on-surface-variant dark:text-slate-400">
+              User inquiries submitted from Workspace Settings.
+            </p>
+          </div>
+          <div className="divide-y divide-outline-variant/50 dark:divide-slate-800 max-h-72 overflow-y-auto">
+            {supportTickets.length === 0 ? (
+              <div className="p-6 text-center text-sm text-on-surface-variant dark:text-slate-400">
+                No support requests submitted yet.
+              </div>
+            ) : (
+              supportTickets.map((ticket) => (
+                <div key={ticket.id} className="px-6 py-3.5 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-on-surface-variant dark:text-slate-400">
+                      {ticket.email} · {new Date(ticket.createdAt).toLocaleDateString()}
+                    </div>
+                    <p className="text-sm text-on-surface dark:text-slate-100 mt-0.5">
+                      {ticket.message}
+                    </p>
+                  </div>
+                  <select
+                    aria-label={`Status for support ticket ${ticket.id}`}
+                    value={ticket.status}
+                    onChange={(e) =>
+                      void handleUpdateTicketStatus(
+                        ticket.id,
+                        e.target.value as SupportRequestStatus
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-xs font-medium text-on-surface dark:text-slate-100 shrink-0"
+                  >
+                    <option value="open">open</option>
+                    <option value="in_progress">in_progress</option>
+                    <option value="resolved">resolved</option>
+                  </select>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Server Audit Log Table */}
       <div className="bg-surface-container-lowest dark:bg-slate-900 border border-outline-variant dark:border-slate-800 rounded-xl shadow-sm overflow-hidden">

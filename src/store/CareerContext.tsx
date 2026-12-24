@@ -1,16 +1,21 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { ApiClientError } from '../services/apiClient';
+import { profileApi } from '../services/profileApi';
 import {
   ActivityItem,
   Application,
   ApplicationStatus,
+  AuthUser,
   EducationItem,
   Interview,
   NavTab,
   NotificationItem,
   ResumeItem,
   SkillGroup,
+  SupportRequestItem,
   UserSettings,
 } from '../types/career';
+import { useAdminAuth } from './AdminAuthContext';
 
 const STORAGE_KEY = 'career_hub_workspace_v1';
 
@@ -782,25 +787,120 @@ interface CareerContextValue extends CareerState {
   uploadResume: (fileName: string, fileSizeLabel: string, targetRole: string, dataUrl?: string) => void;
   setPrimaryResume: (id: string) => void;
   deleteResume: (id: string) => void;
-  addEducation: (item: Omit<EducationItem, 'id'>) => void;
-  deleteEducation: (id: string) => void;
-  updateSkillGroups: (groups: SkillGroup[]) => void;
-  updateSettings: (partial: Partial<UserSettings>) => void;
+  addEducation: (item: Omit<EducationItem, 'id'>) => Promise<boolean>;
+  updateEducation: (id: string, partial: Partial<Omit<EducationItem, 'id'>>) => Promise<boolean>;
+  deleteEducation: (id: string) => Promise<boolean>;
+  updateSkillGroups: (groups: SkillGroup[]) => Promise<boolean>;
+  updateSettings: (partial: Partial<UserSettings>) => Promise<boolean>;
   markAllNotificationsRead: () => void;
   markNotificationRead: (id: string) => void;
-  resetAllData: () => void;
+  resetAllData: () => Promise<void>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
+  profileLoading: boolean;
+  profileError: string | null;
+  refreshProfile: () => Promise<void>;
+  userAuth: {
+    user: AuthUser | null;
+    token: string | null;
+    isAuthenticated: boolean;
+    hasPassword: boolean;
+    authError: string | null;
+    clearAuthError: () => void;
+  };
+  registerUserAccount: (payload: {
+    name: string;
+    email: string;
+    password: string;
+    headline?: string;
+    location?: string;
+  }) => Promise<boolean>;
+  loginUserAccount: (email: string, password: string) => Promise<boolean>;
+  logoutUserAccount: () => Promise<void>;
+  changeUserPassword: (
+    currentPassword: string | undefined,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  supportRequests: SupportRequestItem[];
+  submitSupportRequest: (
+    message: string,
+    email?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const CareerContext = createContext<CareerContextValue | null>(null);
 
 export function CareerProvider({ children }: { children: React.ReactNode }) {
+  const { authToken: adminToken, config: adminConfig, statusLoading: adminStatusLoading } =
+    useAdminAuth();
+
   const [state, setState] = useState<CareerState>(loadInitialState);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [selectedApplicationId, setSelectedApplicationId] = useState<string>('app-1');
   const [editingApplicationId, setEditingApplicationId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const [userToken, setUserToken] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [hasPassword, setHasPassword] = useState<boolean>(false);
+  const [userAuthError, setUserAuthError] = useState<string | null>(null);
+  const [profileLoading, setProfileLoading] = useState<boolean>(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [supportRequests, setSupportRequests] = useState<SupportRequestItem[]>([]);
+
+  const effectiveToken = userToken || adminToken || null;
+  const clearUserAuthError = useCallback(() => setUserAuthError(null), []);
+
+  const refreshProfile = useCallback(async () => {
+    if (adminStatusLoading) {
+      return;
+    }
+    if (adminConfig.requireLoginOnLaunch && !effectiveToken) {
+      setProfileLoading(false);
+      setProfileError(null);
+      return;
+    }
+
+    setProfileLoading(true);
+    try {
+      const profile = await profileApi.getProfile(effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        settings: profile.settings,
+        education: profile.education,
+        skillGroups: profile.skillGroups,
+      }));
+      setAuthUser(profile.user);
+      setHasPassword(profile.hasPassword);
+      setProfileError(null);
+
+      try {
+        const sup = await profileApi.listSupportRequests(effectiveToken);
+        setSupportRequests(sup.supportRequests);
+      } catch {
+        // Non-fatal if support list couldn't load separately
+      }
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 401 && userToken) {
+        setUserToken(null);
+        setAuthUser(null);
+      }
+      setProfileError(
+        err instanceof Error ? err.message : 'Unable to load profile from backend.'
+      );
+    } finally {
+      setProfileLoading(false);
+    }
+  }, [
+    adminStatusLoading,
+    adminConfig.requireLoginOnLaunch,
+    effectiveToken,
+    userToken,
+  ]);
+
+  useEffect(() => {
+    void refreshProfile();
+  }, [refreshProfile, adminConfig.accountTierOverride]);
 
   useEffect(() => {
     try {
@@ -1239,35 +1339,231 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     showToast('Resume removed');
   };
 
-  const addEducation = (item: Omit<EducationItem, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      education: [{ ...item, id: `edu-${Date.now()}` }, ...prev.education],
-    }));
-    showToast('Education added to profile');
+  const addEducation = async (item: Omit<EducationItem, 'id'>): Promise<boolean> => {
+    try {
+      const res = await profileApi.addEducation(item, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        education: res.education,
+      }));
+      showToast('Education added to profile');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add education entry');
+      return false;
+    }
   };
 
-  const deleteEducation = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      education: prev.education.filter((e) => e.id !== id),
-    }));
-    showToast('Education entry removed');
+  const updateEducation = async (
+    id: string,
+    partial: Partial<Omit<EducationItem, 'id'>>
+  ): Promise<boolean> => {
+    try {
+      const res = await profileApi.updateEducation(id, partial, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        education: res.education,
+      }));
+      showToast('Education entry updated');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update education entry');
+      return false;
+    }
   };
 
-  const updateSkillGroups = (groups: SkillGroup[]) => {
-    setState((prev) => ({
-      ...prev,
-      skillGroups: groups,
-    }));
-    showToast('Core skills updated');
+  const deleteEducation = async (id: string): Promise<boolean> => {
+    try {
+      const res = await profileApi.deleteEducation(id, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        education: res.education,
+      }));
+      showToast('Education entry removed');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove education entry');
+      return false;
+    }
   };
 
-  const updateSettings = (partial: Partial<UserSettings>) => {
+  const updateSkillGroups = async (groups: SkillGroup[]): Promise<boolean> => {
+    try {
+      const res = await profileApi.replaceSkillGroups(groups, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        skillGroups: res.skillGroups,
+      }));
+      showToast('Core skills updated');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update core skills');
+      return false;
+    }
+  };
+
+  const updateSettings = async (partial: Partial<UserSettings>): Promise<boolean> => {
+    const previousSettings = state.settings;
     setState((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...partial },
     }));
+
+    // Only persist fields managed by Module 2 profile API
+    const apiPayload: Partial<UserSettings> = {};
+    if (partial.name !== undefined) apiPayload.name = partial.name;
+    if (partial.email !== undefined) apiPayload.email = partial.email;
+    if (partial.headline !== undefined) apiPayload.headline = partial.headline;
+    if (partial.location !== undefined) apiPayload.location = partial.location;
+    if (partial.inAppReminders !== undefined) apiPayload.inAppReminders = partial.inAppReminders;
+    if (partial.emailAlerts !== undefined) apiPayload.emailAlerts = partial.emailAlerts;
+    if (partial.defaultLeadTime !== undefined) apiPayload.defaultLeadTime = partial.defaultLeadTime;
+    if (partial.darkMode !== undefined) apiPayload.darkMode = partial.darkMode;
+
+    if (Object.keys(apiPayload).length === 0) {
+      return true;
+    }
+
+    try {
+      const res = await profileApi.updateProfile(apiPayload, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        settings: res.settings,
+      }));
+      setAuthUser(res.user);
+      setHasPassword(res.hasPassword);
+      return true;
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        settings: previousSettings,
+      }));
+      showToast(err instanceof Error ? err.message : 'Failed to save profile settings');
+      return false;
+    }
+  };
+
+  const registerUserAccount = async (payload: {
+    name: string;
+    email: string;
+    password: string;
+    headline?: string;
+    location?: string;
+  }): Promise<boolean> => {
+    setUserAuthError(null);
+    try {
+      const res = await profileApi.registerUser(payload);
+      setUserToken(res.token);
+      setAuthUser(res.user);
+      setHasPassword(true);
+      setState((prev) => ({
+        ...prev,
+        settings: res.profile.settings,
+        education: res.profile.education,
+        skillGroups: res.profile.skillGroups,
+      }));
+      setSupportRequests([]);
+      showToast(`Welcome, ${res.user.name}`);
+      return true;
+    } catch (err) {
+      setUserAuthError(err instanceof Error ? err.message : 'Could not create account.');
+      return false;
+    }
+  };
+
+  const loginUserAccount = async (email: string, password: string): Promise<boolean> => {
+    setUserAuthError(null);
+    try {
+      const res = await profileApi.loginUser({ email, password });
+      setUserToken(res.token);
+      setAuthUser(res.user);
+      setHasPassword(true);
+      setState((prev) => ({
+        ...prev,
+        settings: res.profile.settings,
+        education: res.profile.education,
+        skillGroups: res.profile.skillGroups,
+      }));
+      try {
+        const sup = await profileApi.listSupportRequests(res.token);
+        setSupportRequests(sup.supportRequests);
+      } catch {
+        setSupportRequests([]);
+      }
+      showToast(`Signed in as ${res.user.name}`);
+      return true;
+    } catch (err) {
+      setUserAuthError(err instanceof Error ? err.message : 'Invalid credentials.');
+      return false;
+    }
+  };
+
+  const logoutUserAccount = async (): Promise<void> => {
+    const current = userToken;
+    setUserToken(null);
+    setUserAuthError(null);
+    if (current) {
+      try {
+        await profileApi.logoutUser(current);
+      } catch {
+        // Ignore network errors on logout
+      }
+    }
+    showToast('Signed out of user session');
+  };
+
+  const changeUserPassword = async (
+    currentPassword: string | undefined,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await profileApi.changePassword(
+        {
+          ...(currentPassword ? { currentPassword } : {}),
+          newPassword,
+        },
+        effectiveToken
+      );
+      setHasPassword(res.hasPassword);
+      if (res.token && !userToken) {
+        setUserToken(res.token);
+      }
+      showToast(hasPassword ? 'Password updated' : 'Account password set');
+      return { ok: true };
+    } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        err.status === 401 &&
+        err.details?.reason !== 'INVALID_CURRENT_PASSWORD' &&
+        userToken
+      ) {
+        setUserToken(null);
+      }
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not update password.',
+      };
+    }
+  };
+
+  const submitSupportRequest = async (
+    message: string,
+    email?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      const res = await profileApi.createSupportRequest(
+        { message, ...(email ? { email } : {}) },
+        effectiveToken
+      );
+      setSupportRequests((prev) => [res.supportRequest, ...prev]);
+      showToast('Support request submitted');
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not submit support request.',
+      };
+    }
   };
 
   const markAllNotificationsRead = () => {
@@ -1284,9 +1580,21 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const resetAllData = () => {
+  const resetAllData = async () => {
     localStorage.removeItem(STORAGE_KEY);
-    setState(DEFAULT_STATE);
+    try {
+      const profile = await profileApi.resetProfile(effectiveToken);
+      setState({
+        ...DEFAULT_STATE,
+        settings: profile.settings,
+        education: profile.education,
+        skillGroups: profile.skillGroups,
+      });
+      setAuthUser(profile.user);
+      setHasPassword(profile.hasPassword);
+    } catch {
+      setState(DEFAULT_STATE);
+    }
     setActiveTab('dashboard');
     showToast('Workspace reset to default state');
   };
@@ -1317,6 +1625,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         setPrimaryResume,
         deleteResume,
         addEducation,
+        updateEducation,
         deleteEducation,
         updateSkillGroups,
         updateSettings,
@@ -1325,6 +1634,23 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         resetAllData,
         toastMessage,
         showToast,
+        profileLoading,
+        profileError,
+        refreshProfile,
+        userAuth: {
+          user: authUser,
+          token: userToken,
+          isAuthenticated: Boolean(userToken && authUser),
+          hasPassword,
+          authError: userAuthError,
+          clearAuthError: clearUserAuthError,
+        },
+        registerUserAccount,
+        loginUserAccount,
+        logoutUserAccount,
+        changeUserPassword,
+        supportRequests,
+        submitSupportRequest,
       }}
     >
       {children}

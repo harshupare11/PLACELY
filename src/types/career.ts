@@ -147,6 +147,38 @@ export interface UserSettings {
   darkMode: boolean;
 }
 
+export interface AuthUser {
+  id: number;
+  email: string;
+  name: string;
+  role: 'user';
+  hasPassword: boolean;
+  createdAt: string;
+}
+
+export type SupportRequestStatus = 'open' | 'in_progress' | 'resolved';
+
+export interface SupportRequestItem {
+  id: string;
+  userId: number;
+  email: string;
+  message: string;
+  status: SupportRequestStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminManagedUser {
+  id: number;
+  email: string;
+  name: string;
+  role: 'user';
+  hasPassword: boolean;
+  createdAt: string;
+  headline: string;
+  location: string;
+}
+
 export interface NotificationItem {
   id: string;
   title: string;

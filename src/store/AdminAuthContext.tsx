@@ -9,6 +9,7 @@ interface AdminAuthContextValue {
   configuredViaEnv: boolean;
   needsSetup: boolean;
   adminUser: AdminUser | null;
+  authToken: string | null;
   isAuthenticated: boolean;
   config: AdminConfigState;
   auditLogs: AuditLogEntry[];
@@ -226,6 +227,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         configuredViaEnv,
         needsSetup,
         adminUser,
+        authToken: token,
         isAuthenticated: Boolean(token && adminUser),
         config,
         auditLogs,
