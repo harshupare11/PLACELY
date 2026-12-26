@@ -3,6 +3,7 @@ import { asyncHandler } from '../../common/async-handler.js';
 import type { Logger } from '../../common/logger.js';
 import type { DatabaseClient } from '../../database/client.js';
 import type { AdminService } from '../admin/admin.service.js';
+import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import { createProfileAuthMiddleware } from '../users/users.middleware.js';
 import type { UsersService } from '../users/users.service.js';
 import { ApplicationsController } from './applications.controller.js';
@@ -14,6 +15,7 @@ export interface CreateApplicationsModuleDeps {
   dbClient: DatabaseClient;
   adminService: AdminService;
   usersService: UsersService;
+  feedRecorder?: WorkspaceFeedRecorder;
 }
 
 export function createApplicationsModule({
@@ -21,6 +23,7 @@ export function createApplicationsModule({
   dbClient,
   adminService,
   usersService,
+  feedRecorder,
 }: CreateApplicationsModuleDeps): {
   router: Router;
   service: ApplicationsService;
@@ -29,7 +32,8 @@ export function createApplicationsModule({
   const service = new ApplicationsService(
     repository,
     adminService,
-    logger.child({ module: 'applications' })
+    logger.child({ module: 'applications' }),
+    feedRecorder
   );
   const controller = new ApplicationsController(service);
   const authMiddleware = createProfileAuthMiddleware(usersService, {

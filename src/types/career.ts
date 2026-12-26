@@ -108,6 +108,7 @@ export interface ResumeItem {
   fileSizeLabel: string;
   targetRole: string;
   isPrimary: boolean;
+  hasFile?: boolean;
   dataUrl?: string;
 }
 
@@ -132,7 +133,7 @@ export interface ActivityItem {
   highlightText: string;
   suffixText: string;
   timestampLabel: string;
-  createdAt: number;
+  createdAt: string;
 }
 
 export interface UserSettings {
@@ -187,4 +188,5 @@ export interface NotificationItem {
   read: boolean;
   targetTab?: NavTab;
   targetAppId?: string;
+  createdAt?: string;
 }

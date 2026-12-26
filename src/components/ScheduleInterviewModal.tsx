@@ -15,7 +15,8 @@ export function ScheduleInterviewModal({
   defaultApplicationId,
   rescheduleTarget,
 }: ScheduleInterviewModalProps) {
-  const { applications, scheduleInterview, rescheduleInterview } = useCareer();
+  const { applications, scheduleInterview, rescheduleInterview, generateInterviewPrep } =
+    useCareer();
 
   const initialApp =
     applications.find((a) => a.id === defaultApplicationId) || applications[0];
@@ -42,53 +43,69 @@ export function ScheduleInterviewModal({
     rescheduleTarget?.interviewerInfo || ''
   );
   const [prepNotes, setPrepNotes] = useState(rescheduleTarget?.prepNotes || '');
+  const [submitting, setSubmitting] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const formatDisplayTime = (dateStr: string, timeStr: string) => {
-    const parsed = new Date(`${dateStr}T${timeStr || '09:00'}`);
-    if (Number.isNaN(parsed.getTime())) return `${dateStr} ${timeStr}`;
-    const d = parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const t = parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-    return `${d}, ${t}`;
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+
+    try {
+      if (rescheduleTarget) {
+        await rescheduleInterview(
+          rescheduleTarget.id,
+          scheduledDate,
+          scheduledTime,
+          ''
+        );
+        onClose();
+        return;
+      }
+
+      const app = applications.find((a) => a.id === applicationId);
+      if (!app) {
+        setSubmitting(false);
+        return;
+      }
+
+      const ok = await scheduleInterview({
+        applicationId: app.id,
+        roundType,
+        format,
+        scheduledDate,
+        scheduledTime,
+        locationOrMode: app.location || 'Remote',
+        actionUrl: actionUrl.trim() || app.jobUrl || undefined,
+        interviewerInfo: interviewerInfo.trim() || undefined,
+        prepNotes: prepNotes.trim() || undefined,
+      });
+      if (ok) {
+        onClose();
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const displayTime = formatDisplayTime(scheduledDate, scheduledTime);
-
-    if (rescheduleTarget) {
-      rescheduleInterview(rescheduleTarget.id, scheduledDate, scheduledTime, displayTime);
-      onClose();
-      return;
-    }
-
-    const app = applications.find((a) => a.id === applicationId);
-    if (!app) return;
-
-    const actionType =
-      format === 'In-person' ? 'directions' : format === 'Take-home' ? 'portal' : 'join';
-
-    scheduleInterview({
-      applicationId: app.id,
-      company: app.company,
-      role: app.role,
-      locationOrMode: app.location || 'Remote',
+  const handleGenerateAiPrep = async () => {
+    if (!applicationId) return;
+    setAiLoading(true);
+    setAiMessage(null);
+    const res = await generateInterviewPrep({
+      applicationId,
       roundType,
-      format,
-      scheduledDate,
-      scheduledTime,
-      displayTime,
-      countdownLabel: 'Upcoming',
-      actionType,
-      actionUrl: actionUrl.trim() || app.jobUrl || 'https://meet.google.com',
-      reminderLeadTime: '2 hours before',
-      interviewerInfo:
-        interviewerInfo.trim() || `Round: ${roundType} (${format}) with ${app.company} team.`,
-      prepNotes: prepNotes.trim(),
-      reminderEnabled: true,
+      focus: interviewerInfo.trim() || undefined,
     });
-    onClose();
+    setAiLoading(false);
+    if (res.ok && res.notes) {
+      setPrepNotes(res.notes);
+      setAiMessage('AI prep suggestions generated.');
+    } else {
+      setAiMessage(res.error || 'AI prep suggestions are unavailable right now.');
+    }
   };
 
   return (
@@ -231,9 +248,20 @@ export function ScheduleInterviewModal({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-sm font-medium text-on-surface dark:text-slate-200">
-                  Preparation Notes
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+                    Preparation Notes
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateAiPrep()}
+                    disabled={aiLoading}
+                    className="text-xs font-semibold text-primary dark:text-inverse-primary hover:underline disabled:opacity-60 flex items-center gap-1"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
+                    {aiLoading ? 'Generating...' : 'Generate with AI'}
+                  </button>
+                </div>
                 <textarea
                   rows={3}
                   value={prepNotes}
@@ -241,6 +269,11 @@ export function ScheduleInterviewModal({
                   placeholder="Topics to review, questions to ask..."
                   className="px-3 py-2 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-sm text-on-surface dark:text-slate-100 resize-none"
                 />
+                {aiMessage && (
+                  <p className="text-xs text-on-surface-variant dark:text-slate-400">
+                    {aiMessage}
+                  </p>
+                )}
               </div>
             </>
           )}
@@ -255,9 +288,14 @@ export function ScheduleInterviewModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg bg-primary-container text-on-primary text-sm font-medium hover:bg-primary transition-colors shadow-sm"
+              disabled={submitting}
+              className="px-5 py-2 rounded-lg bg-primary-container text-on-primary text-sm font-medium hover:bg-primary transition-colors shadow-sm disabled:opacity-60"
             >
-              {rescheduleTarget ? 'Save New Time' : 'Schedule Interview'}
+              {submitting
+                ? 'Saving...'
+                : rescheduleTarget
+                ? 'Save New Time'
+                : 'Schedule Interview'}
             </button>
           </div>
         </form>
@@ -265,3 +303,4 @@ export function ScheduleInterviewModal({
     </div>
   );
 }
+

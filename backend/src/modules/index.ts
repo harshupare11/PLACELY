@@ -3,7 +3,11 @@ import type { ModuleRouteMount } from '../common/types.js';
 import type { AppConfig } from '../config/env.js';
 import type { DatabaseClient } from '../database/client.js';
 import { createAdminModule } from './admin/admin.routes.js';
+import { createAiModule } from './ai/ai.routes.js';
 import { createApplicationsModule } from './applications/applications.routes.js';
+import { createFeedModule } from './feed/feed.routes.js';
+import { createInterviewsModule } from './interviews/interviews.routes.js';
+import { createResumesModule } from './resumes/resumes.routes.js';
 import { createUsersModule } from './users/users.routes.js';
 
 export interface RegisterModulesDeps {
@@ -21,10 +25,36 @@ export function createModuleMounts(deps: RegisterModulesDeps): ModuleRouteMount[
     ...deps,
     adminService: adminModule.service,
   });
+  const feedModule = createFeedModule({
+    logger: deps.logger,
+    dbClient: deps.dbClient,
+    usersService: usersModule.service,
+  });
   const applicationsModule = createApplicationsModule({
     logger: deps.logger,
     dbClient: deps.dbClient,
     adminService: adminModule.service,
+    usersService: usersModule.service,
+    feedRecorder: feedModule.service,
+  });
+  const interviewsModule = createInterviewsModule({
+    logger: deps.logger,
+    dbClient: deps.dbClient,
+    adminService: adminModule.service,
+    usersService: usersModule.service,
+    feedRecorder: feedModule.service,
+  });
+  const resumesModule = createResumesModule({
+    logger: deps.logger,
+    dbClient: deps.dbClient,
+    adminService: adminModule.service,
+    usersService: usersModule.service,
+    feedRecorder: feedModule.service,
+  });
+  const aiModule = createAiModule({
+    logger: deps.logger,
+    dbClient: deps.dbClient,
+    aiRuntimeConfig: deps.config.ai,
     usersService: usersModule.service,
   });
 
@@ -45,5 +75,22 @@ export function createModuleMounts(deps: RegisterModulesDeps): ModuleRouteMount[
       prefix: '/applications',
       router: applicationsModule.router,
     },
+    {
+      prefix: '/interviews',
+      router: interviewsModule.router,
+    },
+    {
+      prefix: '/resumes',
+      router: resumesModule.router,
+    },
+    {
+      prefix: '/feed',
+      router: feedModule.router,
+    },
+    {
+      prefix: '/ai',
+      router: aiModule.router,
+    },
   ];
 }
+

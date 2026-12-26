@@ -31,8 +31,20 @@ export function createApp({ config, logger, dbClient, modules = [] }: CreateAppO
   app.use(requestIdMiddleware);
   app.use(createRequestLoggerMiddleware(logger));
   app.use(createCorsMiddleware(config.corsOrigins));
-  app.use(express.json({ limit: '100kb' }));
+
+  // Resume uploads carry base64 file payloads, so they get a larger JSON body
+  // budget than the default 100kb used everywhere else.
+  const uploadPrefix = `${config.apiPrefix}/resumes`;
+  app.use((req, res, next) => {
+    const isUploadPath =
+      req.path === uploadPrefix || req.path.startsWith(`${uploadPrefix}/`);
+    const parser = isUploadPath
+      ? express.json({ limit: '16mb' })
+      : express.json({ limit: '100kb' });
+    parser(req, res, next);
+  });
   app.use(express.urlencoded({ extended: false }));
+
 
   const registeredModules = [
     ...createModuleMounts({ config, logger, dbClient }),

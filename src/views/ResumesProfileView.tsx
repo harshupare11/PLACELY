@@ -25,6 +25,7 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
     deleteEducation,
     updateSkillGroups,
     updateSettings,
+    fetchResumeContent,
     setActiveTab,
     showToast,
   } = useCareer();
@@ -272,12 +273,12 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
             Secure Private Resume Upload
           </h2>
           <p className="text-sm text-on-surface-variant dark:text-slate-400">
-            Upload your latest PDF or DOCX resume versions securely for quick application tracking.
+            Upload your latest PDF or DOCX resume versions. Files are stored privately with your workspace account on the backend.
           </p>
         </div>
         <span className="px-3 py-1 bg-surface-container dark:bg-slate-800 rounded text-xs text-primary dark:text-inverse-primary font-bold flex items-center gap-1.5 whitespace-nowrap">
           <span className="material-symbols-outlined text-[16px]">lock</span>
-          Local Private Storage
+          Private Server Storage
         </span>
       </div>
 
@@ -429,8 +430,15 @@ export function ResumesProfileView({ mode }: ResumesProfileViewProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    downloadResumeFile(res);
-                    showToast(`Downloading ${res.fileName}`);
+                    void (async () => {
+                      const dataUrl = res.dataUrl
+                        ? res.dataUrl
+                        : res.hasFile
+                        ? await fetchResumeContent(res.id)
+                        : null;
+                      downloadResumeFile(res, dataUrl);
+                      showToast(`Downloading ${res.fileName}`);
+                    })();
                   }}
                   title="Download"
                   aria-label={`Download ${res.fileName}`}

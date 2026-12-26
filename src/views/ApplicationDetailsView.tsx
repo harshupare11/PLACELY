@@ -39,6 +39,7 @@ export function ApplicationDetailsView({
     deleteChecklistItem,
     openEditApplication,
     setActiveTab,
+    fetchResumeContent,
     showToast,
   } = useCareer();
 
@@ -497,8 +498,15 @@ export function ApplicationDetailsView({
                   <button
                     type="button"
                     onClick={() => {
-                      downloadResumeFile(attachedResume);
-                      showToast(`Downloaded ${attachedResume.fileName}`);
+                      void (async () => {
+                        const dataUrl = attachedResume.dataUrl
+                          ? attachedResume.dataUrl
+                          : attachedResume.hasFile
+                          ? await fetchResumeContent(attachedResume.id)
+                          : null;
+                        downloadResumeFile(attachedResume, dataUrl);
+                        showToast(`Downloaded ${attachedResume.fileName}`);
+                      })();
                     }}
                     title="Download Resume"
                     aria-label="Download attached resume"

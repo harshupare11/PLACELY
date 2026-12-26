@@ -1,6 +1,7 @@
 import { ForbiddenError } from '../../common/errors.js';
 import type { Logger } from '../../common/logger.js';
 import type { AdminService } from '../admin/admin.service.js';
+import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import type { ProfileActor } from '../users/users.types.js';
 import type { ApplicationsRepository } from './applications.repository.js';
 import type {
@@ -20,8 +21,10 @@ export class ApplicationsService {
   constructor(
     private readonly repository: ApplicationsRepository,
     private readonly adminService: AdminService,
-    private readonly logger: Logger
+    private readonly logger: Logger,
+    private readonly feedRecorder?: WorkspaceFeedRecorder
   ) {}
+
 
   private resolveTargetUserId(actor: ProfileActor, requestedUserId?: number): number {
     if (actor.kind === 'admin') {
@@ -75,6 +78,12 @@ export class ApplicationsService {
       applicationId: created.id,
       company: created.company,
     });
+    this.feedRecorder?.recordActivity(userId, {
+      type: 'applied',
+      prefixText: 'Applied to ',
+      highlightText: created.company,
+      suffixText: ` as ${created.role}.`,
+    });
     this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Application Created',
@@ -107,6 +116,27 @@ export class ApplicationsService {
       applicationId,
       status,
     });
+    if (status === 'Selected') {
+      this.feedRecorder?.recordActivity(userId, {
+        type: 'offer',
+        prefixText: 'Received job offer from ',
+        highlightText: updated.company,
+        suffixText: '.',
+      });
+      this.feedRecorder?.recordNotification(userId, {
+        title: `Offer received from ${updated.company}`,
+        detail: `${updated.role} offer is ready for review.`,
+        targetTab: 'application-details',
+        targetAppId: updated.id,
+      });
+    } else {
+      this.feedRecorder?.recordActivity(userId, {
+        type: 'status',
+        prefixText: `Moved ${updated.company} to ${status} — `,
+        highlightText: updated.role,
+        suffixText: '.',
+      });
+    }
     return updated;
   }
 
@@ -118,6 +148,12 @@ export class ApplicationsService {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     const removed = this.repository.deleteApplication(userId, applicationId);
     this.logger.info('Application deleted', { userId, applicationId });
+    this.feedRecorder?.recordActivity(userId, {
+      type: 'status',
+      prefixText: 'Removed application for ',
+      highlightText: removed.company,
+      suffixText: '.',
+    });
     this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Application Deleted',

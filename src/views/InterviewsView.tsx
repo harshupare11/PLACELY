@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCareer } from '../store/CareerContext';
 import { Interview } from '../types/career';
 
@@ -19,9 +19,27 @@ export function InterviewsView({
     openApplicationDetails,
     updateInterviewPrepNotes,
     updateInterviewReminderLeadTime,
+    generateInterviewPrep,
+    workspaceLoading,
+    workspaceError,
+    refreshWorkspace,
+    showToast,
   } = useCareer();
 
   const [filter, setFilter] = useState<InterviewFilter>('All');
+  const [prepDrafts, setPrepDrafts] = useState<Record<string, string>>({});
+  const [aiLoadingId, setAiLoadingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPrepDrafts((prev) => {
+      const next: Record<string, string> = {};
+      for (const interview of interviews) {
+        next[interview.id] =
+          prev[interview.id] !== undefined ? prev[interview.id]! : interview.prepNotes;
+      }
+      return next;
+    });
+  }, [interviews]);
 
   const filteredInterviews = useMemo(() => {
     if (filter === 'All') return interviews;
@@ -67,8 +85,58 @@ export function InterviewsView({
     return { icon: 'video_call', label: 'Join Link', primary: true };
   };
 
+  const savePrepDraft = async (interview: Interview) => {
+    const draft = prepDrafts[interview.id] ?? interview.prepNotes;
+    if (draft === interview.prepNotes) return;
+    const ok = await updateInterviewPrepNotes(interview.id, draft);
+    if (ok) {
+      showToast('Prep notes saved');
+    }
+  };
+
+  const handleAiPrep = async (interview: Interview) => {
+    setAiLoadingId(interview.id);
+    const res = await generateInterviewPrep({ interviewId: interview.id });
+    setAiLoadingId(null);
+    if (res.ok && res.notes) {
+      setPrepDrafts((prev) => ({ ...prev, [interview.id]: res.notes! }));
+      const saved = await updateInterviewPrepNotes(interview.id, res.notes);
+      if (saved) {
+        showToast('AI prep suggestions saved');
+      }
+    } else {
+      showToast(res.error || 'AI prep suggestions are unavailable right now.');
+    }
+  };
+
   return (
     <div className="flex flex-col gap-8">
+      {(workspaceError || workspaceLoading) && (
+        <div
+          role={workspaceError ? 'alert' : 'status'}
+          className={`px-4 py-3 rounded-xl text-xs flex items-center justify-between gap-2 ${
+            workspaceError
+              ? 'bg-amber-50 dark:bg-amber-950/50 border border-amber-300/70 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+              : 'bg-surface-container dark:bg-slate-800 border border-outline-variant/40 dark:border-slate-700 text-on-surface-variant dark:text-slate-300'
+          }`}
+        >
+          <span>
+            {workspaceError
+              ? workspaceError
+              : 'Syncing your interview schedule with the backend...'}
+          </span>
+          {workspaceError && (
+            <button
+              type="button"
+              onClick={() => void refreshWorkspace()}
+              className="font-semibold underline shrink-0"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Quick Stats Row */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-surface-container-lowest dark:bg-slate-900 p-5 rounded-xl border border-outline-variant/50 dark:border-slate-800 shadow-sm flex items-center justify-between">
@@ -257,7 +325,7 @@ export function InterviewsView({
                       <select
                         value={interview.reminderLeadTime}
                         onChange={(e) =>
-                          updateInterviewReminderLeadTime(
+                          void updateInterviewReminderLeadTime(
                             interview.id,
                             e.target.value as Interview['reminderLeadTime']
                           )
@@ -280,19 +348,39 @@ export function InterviewsView({
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-xs text-on-surface-variant dark:text-slate-400 font-medium flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[15px]">edit_note</span>
-                      Private Preparation Notes
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs text-on-surface-variant dark:text-slate-400 font-medium flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[15px]">edit_note</span>
+                        Private Preparation Notes
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleAiPrep(interview)}
+                        disabled={aiLoadingId === interview.id}
+                        className="text-xs font-semibold text-primary dark:text-inverse-primary hover:underline disabled:opacity-60 flex items-center gap-1"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">
+                          auto_awesome
+                        </span>
+                        {aiLoadingId === interview.id ? 'Generating...' : 'AI Suggestions'}
+                      </button>
+                    </div>
                     <textarea
                       rows={4}
-                      value={interview.prepNotes}
+                      value={prepDrafts[interview.id] ?? interview.prepNotes}
                       onChange={(e) =>
-                        updateInterviewPrepNotes(interview.id, e.target.value)
+                        setPrepDrafts((prev) => ({
+                          ...prev,
+                          [interview.id]: e.target.value,
+                        }))
                       }
+                      onBlur={() => void savePrepDraft(interview)}
                       placeholder="Add your private notes, questions to ask, or key talking points here..."
                       className="w-full bg-surface-container-lowest dark:bg-slate-800 border border-outline-variant dark:border-slate-700 rounded-lg p-3 text-sm text-on-surface dark:text-slate-100 focus:ring-2 focus:ring-primary focus:border-primary resize-none"
                     />
+                    <span className="text-[11px] text-on-surface-variant dark:text-slate-500">
+                      Notes save automatically when you leave the field.
+                    </span>
                   </div>
                 </div>
               </div>
@@ -303,3 +391,4 @@ export function InterviewsView({
     </div>
   );
 }
+

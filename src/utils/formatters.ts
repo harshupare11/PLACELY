@@ -63,10 +63,11 @@ export function getInitials(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-export function downloadResumeFile(resume: ResumeItem): void {
+export function downloadResumeFile(resume: ResumeItem, fetchedDataUrl?: string | null): void {
   const link = document.createElement('a');
-  if (resume.dataUrl) {
-    link.href = resume.dataUrl;
+  const storedDataUrl = fetchedDataUrl ?? resume.dataUrl;
+  if (storedDataUrl) {
+    link.href = storedDataUrl;
     link.download = resume.fileName;
   } else {
     const summaryContent = [
@@ -76,14 +77,10 @@ export function downloadResumeFile(resume: ResumeItem): void {
       `Uploaded: ${resume.uploadedAt}`,
       `Size: ${resume.fileSizeLabel}`,
       `Primary Version: ${resume.isPrimary ? 'Yes' : 'No'}`,
-      ``,
-      `Candidate: Alex Morgan`,
-      `Email: alex.m@example.com`,
-      `Location: San Francisco, CA`,
     ].join('\n');
     const blob = new Blob([summaryContent], { type: 'text/plain;charset=utf-8' });
     link.href = URL.createObjectURL(blob);
-    link.download = resume.fileName.replace(/\.pdf$/i, '.txt');
+    link.download = resume.fileName.replace(/\.(pdf|docx?|txt)$/i, '.txt');
   }
   document.body.appendChild(link);
   link.click();

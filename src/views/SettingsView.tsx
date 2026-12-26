@@ -6,6 +6,7 @@ export function SettingsView() {
     settings,
     updateSettings,
     resetAllData,
+    exportWorkspaceBackup,
     showToast,
     userAuth,
     registerUserAccount,
@@ -674,7 +675,7 @@ export function SettingsView() {
               Reset Workspace Data?
             </h3>
             <p className="text-sm text-on-surface-variant dark:text-slate-400">
-              This clears your locally saved edits and restores the starter applications, interviews, and resumes.
+              This resets your server-persisted workspace edits and restores the starter applications, interviews, resumes, activities, and notifications.
             </p>
             <div className="flex justify-end gap-3 pt-2">
               <button
@@ -784,7 +785,7 @@ export function SettingsView() {
                       How are my applications and notes saved?
                     </h4>
                     <p className="mt-1">
-                      All applications, interview prep notes, resumes, and profile updates are persisted automatically in your browser storage.
+                      All applications, interview prep notes, resumes, and profile updates are persisted automatically in your private backend workspace.
                     </p>
                   </div>
                   <div>
@@ -809,18 +810,25 @@ export function SettingsView() {
               {supportModal === 'health' && (
                 <div className="space-y-4">
                   <p>
-                    Your Career Hub workspace is running locally in this browser with full offline persistence.
+                    Your Career Hub workspace is served by the Placely backend, with applications,
+                    interviews, resumes, and activity history persisted per account.
                   </p>
                   <button
                     type="button"
                     onClick={() => {
-                      const raw = localStorage.getItem('career_hub_workspace_v1') || '{}';
-                      const blob = new Blob([raw], { type: 'application/json' });
-                      const link = document.createElement('a');
-                      link.href = URL.createObjectURL(blob);
-                      link.download = 'career-hub-backup.json';
-                      link.click();
-                      showToast('Exported JSON backup');
+                      void (async () => {
+                        const backup = await exportWorkspaceBackup();
+                        if (!backup) {
+                          showToast('Could not reach the backend for export');
+                          return;
+                        }
+                        const blob = new Blob([backup], { type: 'application/json' });
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(blob);
+                        link.download = 'career-hub-backup.json';
+                        link.click();
+                        showToast('Exported JSON backup');
+                      })();
                     }}
                     className="px-4 py-2 rounded-lg bg-primary text-on-primary font-medium"
                   >

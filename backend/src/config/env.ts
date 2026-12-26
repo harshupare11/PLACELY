@@ -14,6 +14,12 @@ export interface AdminRuntimeConfig {
   lockWindowMs: number;
 }
 
+export interface AiRuntimeConfig {
+  apiKey: string;
+  model: string;
+}
+
+
 export interface UserRuntimeConfig {
   sessionSecret: string;
   sessionTtlMs: number;
@@ -34,7 +40,9 @@ export interface AppConfig {
   shutdownTimeoutMs: number;
   admin: AdminRuntimeConfig;
   user: UserRuntimeConfig;
+  ai: AiRuntimeConfig;
 }
+
 
 const VALID_NODE_ENVS: ReadonlySet<NodeEnv> = new Set(['development', 'test', 'production']);
 const VALID_LOG_LEVELS: ReadonlySet<LogLevel> = new Set([
@@ -239,9 +247,13 @@ export function loadConfig(
     errors.push(err instanceof Error ? err.message : 'Invalid USER_SESSION_TTL_MS');
   }
 
+  const rawGeminiApiKey = (envSource.GEMINI_API_KEY ?? '').trim();
+  const geminiModel = (envSource.GEMINI_MODEL ?? 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
+
   if (errors.length > 0) {
     throw new ConfigurationError(`Invalid backend configuration:\n- ${errors.join('\n- ')}`, errors);
   }
+
 
   return {
     nodeEnv,
@@ -266,6 +278,10 @@ export function loadConfig(
       sessionTtlMs: userSessionTtlMs,
       maxLoginAttempts: adminMaxLoginAttempts,
       lockWindowMs: adminLockWindowMs,
+    },
+    ai: {
+      apiKey: rawGeminiApiKey,
+      model: geminiModel,
     },
   };
 }

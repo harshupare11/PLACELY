@@ -13,12 +13,13 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node --import tsx --test tests/foundation/*.test.ts tests/modules/admin/*.test.ts tests/modules/users/*.test.ts tests/modules/applications/*.test.ts",
-    "test:watch": "node --import tsx --test --watch tests/foundation/*.test.ts tests/modules/admin/*.test.ts tests/modules/users/*.test.ts tests/modules/applications/*.test.ts",
+    "test": "node --import tsx --test tests/foundation/*.test.ts tests/modules/admin/*.test.ts tests/modules/users/*.test.ts tests/modules/applications/*.test.ts tests/modules/interviews/*.test.ts tests/modules/resumes/*.test.ts tests/modules/feed/*.test.ts tests/modules/ai/*.test.ts",
+    "test:watch": "node --import tsx --test --watch tests/foundation/*.test.ts tests/modules/admin/*.test.ts tests/modules/users/*.test.ts tests/modules/applications/*.test.ts tests/modules/interviews/*.test.ts tests/modules/resumes/*.test.ts tests/modules/feed/*.test.ts tests/modules/ai/*.test.ts",
     "db:migrate": "tsx src/database/migrate.ts up",
     "db:status": "tsx src/database/migrate.ts status"
   },
   "dependencies": {
+    "@google/genai": "^2.4.0",
     "dotenv": "^17.2.3",
     "express": "^4.21.2"
   },

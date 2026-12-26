@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { aiApi, type AiPrepPayload } from '../services/aiApi';
 import { ApiClientError } from '../services/apiClient';
 import {
   applicationsApi,
@@ -6,7 +7,10 @@ import {
   type ListApplicationsResponse,
   type PipelineStats,
 } from '../services/applicationsApi';
+import { feedApi } from '../services/feedApi';
+import { interviewsApi, type ScheduleInterviewPayload } from '../services/interviewsApi';
 import { profileApi } from '../services/profileApi';
+import { resumesApi } from '../services/resumesApi';
 import {
   ActivityItem,
   Application,
@@ -23,8 +27,6 @@ import {
 } from '../types/career';
 import { useAdminAuth } from './AdminAuthContext';
 
-const STORAGE_KEY = 'career_hub_workspace_v1';
-
 interface CareerState {
   applications: Application[];
   interviews: Interview[];
@@ -36,6 +38,8 @@ interface CareerState {
   notifications: NotificationItem[];
 }
 
+// Optimistic first-paint seeds mirroring the backend starter workspace (user #1).
+// Every slice below is replaced by authoritative server state on workspace load.
 const INITIAL_RESUMES: ResumeItem[] = [
   {
     id: 'res-1',
@@ -44,6 +48,7 @@ const INITIAL_RESUMES: ResumeItem[] = [
     fileSizeLabel: '2.4 MB',
     targetRole: 'Targeted for Full-Stack Roles',
     isPrimary: true,
+    hasFile: false,
   },
   {
     id: 'res-2',
@@ -52,6 +57,7 @@ const INITIAL_RESUMES: ResumeItem[] = [
     fileSizeLabel: '1.8 MB',
     targetRole: 'Targeted for UI/UX & Frontend',
     isPrimary: false,
+    hasFile: false,
   },
   {
     id: 'res-3',
@@ -60,460 +66,7 @@ const INITIAL_RESUMES: ResumeItem[] = [
     fileSizeLabel: '2.1 MB',
     targetRole: 'Standard fallback version',
     isPrimary: false,
-  },
-];
-
-const INITIAL_APPLICATIONS: Application[] = [
-  {
-    id: 'app-1',
-    company: 'TechCorp Global',
-    role: 'Senior Frontend Engineer',
-    location: 'San Francisco, CA (Remote)',
-    appliedDate: '2026-12-01',
-    followUpDate: '2026-12-20',
-    status: 'Interview',
-    jobUrl: 'https://careers.techcorpglobal.example/senior-frontend',
-    salaryRange: '$160k - $195k + Equity',
-    notes:
-      'Spoke with Sarah (Recruiter). Emphasized React performance optimization experience and design systems familiarity.',
-    notesList: [
-      {
-        id: 'n-1',
-        text: 'Spoke with Sarah (Recruiter) on Dec 6. Emphasized React performance optimization experience and design systems familiarity.',
-        createdAt: 'Dec 6',
-      },
-      {
-        id: 'n-2',
-        text: 'Team uses Next.js, Tailwind, and GraphQL extensively. Mentioned open-source component library during the call.',
-        createdAt: 'Dec 8',
-      },
-      {
-        id: 'n-3',
-        text: 'Next round focuses heavily on live coding architecture and state management patterns.',
-        createdAt: 'Dec 12',
-      },
-    ],
-    timeline: [
-      {
-        id: 'tl-1',
-        title: 'Application Submitted',
-        date: 'Dec 1, 2026',
-        description: 'Applied via TechCorp Careers portal using Software Engineer Resume 2026.pdf',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-2',
-        title: 'Shortlisted',
-        date: 'Dec 6, 2026',
-        description: 'Recruiter reach out via email. Initial screening call completed successfully.',
-        status: 'Shortlisted',
-      },
-      {
-        id: 'tl-3',
-        title: 'Interview Stage',
-        date: 'Dec 14, 2026',
-        description:
-          'Technical deep dive and system design presentation scheduled with engineering leads.',
-        status: 'Interview',
-      },
-    ],
-    attachedResumeId: 'res-1',
-    recruiter: {
-      name: 'Sarah Jenkins',
-      role: 'Recruiter',
-      email: 'sarah.jenkins@techcorpglobal.example',
-    },
-    checklist: [
-      { id: 'c-1', text: 'Review TechCorp design system docs', completed: true },
-      { id: 'c-2', text: 'Prepare architecture case study slides', completed: false },
-      { id: 'c-3', text: 'Prepare 3 questions for David', completed: false },
-    ],
-  },
-  {
-    id: 'app-2',
-    company: 'Stripe',
-    role: 'Product Designer',
-    location: 'Remote',
-    appliedDate: '2026-11-28',
-    followUpDate: '2026-12-21',
-    status: 'Interview',
-    jobUrl: 'https://stripe.com/jobs/product-designer',
-    salaryRange: '$155k - $185k',
-    notes: 'Portfolio review focused on fintech checkout flows and design token architecture.',
-    notesList: [
-      {
-        id: 'n-2-1',
-        text: 'Completed hiring manager screen with positive feedback on systems thinking.',
-        createdAt: 'Dec 4',
-      },
-    ],
-    timeline: [
-      {
-        id: 'tl-2-1',
-        title: 'Application Submitted',
-        date: 'Nov 28, 2026',
-        description: 'Submitted application with Frontend Architect CV v4.pdf',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-2-2',
-        title: 'Shortlisted',
-        date: 'Dec 3, 2026',
-        description: 'Portfolio selected for hiring manager review.',
-        status: 'Shortlisted',
-      },
-      {
-        id: 'tl-2-3',
-        title: 'Interview Stage',
-        date: 'Dec 15, 2026',
-        description: 'Technical & frontend architecture video round scheduled.',
-        status: 'Interview',
-      },
-    ],
-    attachedResumeId: 'res-2',
-    recruiter: {
-      name: 'Marcus Reid',
-      role: 'Design Recruiter',
-      email: 'mreid@stripe.example',
-    },
-    checklist: [
-      { id: 'c-2-1', text: 'Review fiber architecture and virtualization notes', completed: true },
-      { id: 'c-2-2', text: 'Prepare micro-frontend migration questions', completed: true },
-    ],
-  },
-  {
-    id: 'app-3',
-    company: 'Google',
-    role: 'Senior Frontend Engineer',
-    location: 'Mountain View, CA',
-    appliedDate: '2026-12-10',
-    followUpDate: '2026-12-24',
-    status: 'Applied',
-    jobUrl: 'https://careers.google.com/jobs/results',
-    salaryRange: '$175k - $215k',
-    notes: 'Referred by former colleague on the Workspace UI team.',
-    notesList: [
-      {
-        id: 'n-3-1',
-        text: 'Referral confirmation email received. Waiting on recruiter outreach.',
-        createdAt: 'Dec 10',
-      },
-    ],
-    timeline: [
-      {
-        id: 'tl-3-1',
-        title: 'Application Submitted',
-        date: 'Dec 10, 2026',
-        description: 'Submitted via employee referral link.',
-        status: 'Applied',
-      },
-    ],
-    attachedResumeId: 'res-1',
-    checklist: [
-      { id: 'c-3-1', text: 'Brush up on DOM rendering and accessibility patterns', completed: false },
-    ],
-  },
-  {
-    id: 'app-4',
-    company: 'Figma',
-    role: 'UX Researcher',
-    location: 'San Francisco, CA',
-    appliedDate: '2026-11-22',
-    followUpDate: '2026-12-22',
-    status: 'Shortlisted',
-    jobUrl: 'https://figma.com/careers',
-    salaryRange: '$145k - $170k',
-    notes: 'Case study submitted alongside research portfolio.',
-    notesList: [
-      {
-        id: 'n-4-1',
-        text: 'Recruiter confirmed hiring team is reviewing qualitative study deck.',
-        createdAt: 'Dec 2',
-      },
-    ],
-    timeline: [
-      {
-        id: 'tl-4-1',
-        title: 'Application Submitted',
-        date: 'Nov 22, 2026',
-        description: 'Applied directly through Figma career portal.',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-4-2',
-        title: 'Shortlisted',
-        date: 'Dec 2, 2026',
-        description: 'Moved to hiring lead review queue.',
-        status: 'Shortlisted',
-      },
-    ],
-    attachedResumeId: 'res-2',
-    checklist: [{ id: 'c-4-1', text: 'Summarize usability testing metrics', completed: true }],
-  },
-  {
-    id: 'app-5',
-    company: 'Apple',
-    role: 'iOS Developer',
-    location: 'Cupertino, CA',
-    appliedDate: '2026-10-30',
-    followUpDate: '',
-    status: 'Selected',
-    jobUrl: 'https://jobs.apple.com',
-    salaryRange: '$170k - $205k',
-    notes: 'Final offer package received; reviewing equity vesting schedule.',
-    notesList: [
-      {
-        id: 'n-5-1',
-        text: 'Verbal offer extended by engineering director.',
-        createdAt: 'Dec 11',
-      },
-    ],
-    timeline: [
-      {
-        id: 'tl-5-1',
-        title: 'Application Submitted',
-        date: 'Oct 30, 2026',
-        description: 'Applied to Consumer Apps division.',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-5-2',
-        title: 'Interview Stage',
-        date: 'Nov 18, 2026',
-        description: 'Completed 4-round virtual onsite.',
-        status: 'Interview',
-      },
-      {
-        id: 'tl-5-3',
-        title: 'Offer Received',
-        date: 'Dec 11, 2026',
-        description: 'Selected for role; offer letter delivered.',
-        status: 'Selected',
-      },
-    ],
-    attachedResumeId: 'res-1',
-    checklist: [{ id: 'c-5-1', text: 'Compare compensation breakdown', completed: true }],
-  },
-  {
-    id: 'app-6',
-    company: 'Microsoft',
-    role: 'Cloud Architect',
-    location: 'Redmond, WA',
-    appliedDate: '2026-10-15',
-    followUpDate: '',
-    status: 'Rejected',
-    jobUrl: 'https://careers.microsoft.com',
-    salaryRange: '$165k - $195k',
-    notes: 'Role closed after team headcount shift.',
-    notesList: [],
-    timeline: [
-      {
-        id: 'tl-6-1',
-        title: 'Application Submitted',
-        date: 'Oct 15, 2026',
-        description: 'Applied for Azure Core team.',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-6-2',
-        title: 'Application Closed',
-        date: 'Nov 5, 2026',
-        description: 'Position filled internally.',
-        status: 'Rejected',
-      },
-    ],
-    attachedResumeId: 'res-3',
-    checklist: [],
-  },
-  {
-    id: 'app-7',
-    company: 'Stellar Technologies',
-    role: 'Staff UI Engineer',
-    location: 'New York, NY (Hybrid)',
-    appliedDate: '2026-11-08',
-    followUpDate: '',
-    status: 'Selected',
-    jobUrl: 'https://stellartech.example/careers',
-    salaryRange: '$180k - $210k',
-    notes: 'Received official offer letter 2 hours ago!',
-    notesList: [
-      {
-        id: 'n-7-1',
-        text: 'Recruiter sent written offer packet with signing bonus.',
-        createdAt: 'Today',
-      },
-    ],
-    timeline: [
-      {
-        id: 'tl-7-1',
-        title: 'Application Submitted',
-        date: 'Nov 8, 2026',
-        description: 'Applied with Software Engineer Resume 2026.pdf',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-7-2',
-        title: 'Offer Received',
-        date: 'Dec 17, 2026',
-        description: 'Selected after executive architecture review.',
-        status: 'Selected',
-      },
-    ],
-    attachedResumeId: 'res-1',
-    checklist: [{ id: 'c-7-1', text: 'Schedule offer review call', completed: true }],
-  },
-  {
-    id: 'app-8',
-    company: 'Linear',
-    role: 'Product Designer',
-    location: 'San Francisco, CA',
-    appliedDate: '2026-11-26',
-    followUpDate: '2026-12-23',
-    status: 'Interview',
-    jobUrl: 'https://linear.app/careers',
-    salaryRange: '$150k - $180k',
-    notes: 'In-person HR & culture session at Howard St.',
-    notesList: [],
-    timeline: [
-      {
-        id: 'tl-8-1',
-        title: 'Application Submitted',
-        date: 'Nov 26, 2026',
-        description: 'Applied via Linear jobs page.',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-8-2',
-        title: 'Interview Stage',
-        date: 'Dec 13, 2026',
-        description: 'Culture & product craft interview scheduled.',
-        status: 'Interview',
-      },
-    ],
-    attachedResumeId: 'res-2',
-    checklist: [
-      { id: 'c-8-1', text: 'Bring photo ID and portfolio device', completed: true },
-    ],
-  },
-  {
-    id: 'app-9',
-    company: 'Vercel',
-    role: 'Full Stack Developer',
-    location: 'Hybrid',
-    appliedDate: '2026-12-03',
-    followUpDate: '2026-12-24',
-    status: 'Interview',
-    jobUrl: 'https://vercel.com/careers',
-    salaryRange: '$160k - $190k',
-    notes: 'Take-home real-time collaborative document editor assessment in progress.',
-    notesList: [],
-    timeline: [
-      {
-        id: 'tl-9-1',
-        title: 'Application Submitted',
-        date: 'Dec 3, 2026',
-        description: 'Applied for DX Platform team.',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-9-2',
-        title: 'Take-Home Assessment',
-        date: 'Dec 15, 2026',
-        description: 'Received collaborative editor take-home prompt.',
-        status: 'Interview',
-      },
-    ],
-    attachedResumeId: 'res-1',
-    checklist: [
-      { id: 'c-9-1', text: 'Set up boilerplate repo with Tailwind and tests', completed: true },
-      { id: 'c-9-2', text: 'Implement WebSocket sync state layer', completed: false },
-    ],
-  },
-  {
-    id: 'app-10',
-    company: 'Nexus Labs',
-    role: 'Product UI Designer',
-    location: 'San Francisco, CA',
-    appliedDate: '2026-11-30',
-    followUpDate: '2026-12-18',
-    status: 'Interview',
-    jobUrl: 'https://nexuslabs.example/jobs',
-    salaryRange: '$145k - $175k',
-    notes: 'Portfolio review scheduled for tomorrow at 10:00 AM.',
-    notesList: [],
-    timeline: [
-      {
-        id: 'tl-10-1',
-        title: 'Application Submitted',
-        date: 'Nov 30, 2026',
-        description: 'Applied with Frontend Architect CV v4.pdf',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-10-2',
-        title: 'Portfolio Review',
-        date: 'Dec 16, 2026',
-        description: 'Panel portfolio walkthrough confirmed.',
-        status: 'Interview',
-      },
-    ],
-    attachedResumeId: 'res-2',
-    checklist: [{ id: 'c-10-1', text: 'Update Figma prototype links', completed: true }],
-  },
-  {
-    id: 'app-11',
-    company: 'Apex Innovations',
-    role: 'Full Stack Lead',
-    location: 'Austin, TX (Remote)',
-    appliedDate: '2026-12-14',
-    followUpDate: '2026-12-28',
-    status: 'Applied',
-    jobUrl: 'https://apexinnovations.example/careers',
-    salaryRange: '$165k - $195k',
-    notes: 'Submitted tailored cover note highlighting cloud architecture experience.',
-    notesList: [],
-    timeline: [
-      {
-        id: 'tl-11-1',
-        title: 'Application Submitted',
-        date: 'Dec 14, 2026',
-        description: 'Submitted application via company portal.',
-        status: 'Applied',
-      },
-    ],
-    attachedResumeId: 'res-1',
-    checklist: [],
-  },
-  {
-    id: 'app-12',
-    company: 'Notion',
-    role: 'Design Systems Engineer',
-    location: 'San Francisco, CA',
-    appliedDate: '2026-12-05',
-    followUpDate: '2026-12-22',
-    status: 'Shortlisted',
-    jobUrl: 'https://notion.so/careers',
-    salaryRange: '$160k - $190k',
-    notes: 'Recruiter screen passed; awaiting technical scheduling link.',
-    notesList: [],
-    timeline: [
-      {
-        id: 'tl-12-1',
-        title: 'Application Submitted',
-        date: 'Dec 5, 2026',
-        description: 'Applied directly.',
-        status: 'Applied',
-      },
-      {
-        id: 'tl-12-2',
-        title: 'Shortlisted',
-        date: 'Dec 11, 2026',
-        description: 'Moved to technical screen queue.',
-        status: 'Shortlisted',
-      },
-    ],
-    attachedResumeId: 'res-2',
-    checklist: [],
+    hasFile: false,
   },
 ];
 
@@ -663,7 +216,7 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
     highlightText: 'Stellar Technologies',
     suffixText: '.',
     timestampLabel: '2 hours ago',
-    createdAt: Date.now() - 2 * 3600 * 1000,
+    createdAt: '2026-12-17T10:00:00.000Z',
   },
   {
     id: 'act-2',
@@ -672,7 +225,7 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
     highlightText: 'TechCorp Global',
     suffixText: '.',
     timestampLabel: 'Yesterday',
-    createdAt: Date.now() - 24 * 3600 * 1000,
+    createdAt: '2026-12-16T10:00:00.000Z',
   },
   {
     id: 'act-3',
@@ -681,7 +234,7 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
     highlightText: 'Apex Innovations',
     suffixText: ' as Full Stack Lead.',
     timestampLabel: '3 days ago',
-    createdAt: Date.now() - 3 * 24 * 3600 * 1000,
+    createdAt: '2026-12-14T10:00:00.000Z',
   },
   {
     id: 'act-4',
@@ -690,7 +243,7 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
     highlightText: '',
     suffixText: '',
     timestampLabel: '4 days ago',
-    createdAt: Date.now() - 4 * 24 * 3600 * 1000,
+    createdAt: '2026-12-13T10:00:00.000Z',
   },
 ];
 
@@ -735,7 +288,7 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 ];
 
 const DEFAULT_STATE: CareerState = {
-  applications: INITIAL_APPLICATIONS,
+  applications: [],
   interviews: INITIAL_INTERVIEWS,
   resumes: INITIAL_RESUMES,
   education: INITIAL_EDUCATION,
@@ -744,26 +297,6 @@ const DEFAULT_STATE: CareerState = {
   settings: INITIAL_SETTINGS,
   notifications: INITIAL_NOTIFICATIONS,
 };
-
-function loadInitialState(): CareerState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
-    const parsed = JSON.parse(raw) as Partial<CareerState>;
-    return {
-      applications: parsed.applications?.length ? parsed.applications : INITIAL_APPLICATIONS,
-      interviews: parsed.interviews ?? INITIAL_INTERVIEWS,
-      resumes: parsed.resumes ?? INITIAL_RESUMES,
-      education: parsed.education ?? INITIAL_EDUCATION,
-      skillGroups: parsed.skillGroups ?? INITIAL_SKILLS,
-      activities: parsed.activities ?? INITIAL_ACTIVITIES,
-      settings: { ...INITIAL_SETTINGS, ...(parsed.settings ?? {}) },
-      notifications: parsed.notifications ?? INITIAL_NOTIFICATIONS,
-    };
-  } catch {
-    return DEFAULT_STATE;
-  }
-}
 
 interface CareerContextValue extends CareerState {
   activeTab: NavTab;
@@ -796,29 +329,47 @@ interface CareerContextValue extends CareerState {
   fetchApplicationsPage: (
     params: ListApplicationsParams
   ) => Promise<ListApplicationsResponse>;
-  scheduleInterview: (interview: Omit<Interview, 'id'>) => void;
-  updateInterviewPrepNotes: (id: string, prepNotes: string) => void;
+  scheduleInterview: (interview: ScheduleInterviewPayload) => Promise<boolean>;
+  updateInterviewPrepNotes: (id: string, prepNotes: string) => Promise<boolean>;
   updateInterviewReminderLeadTime: (
     id: string,
     leadTime: Interview['reminderLeadTime']
-  ) => void;
-  rescheduleInterview: (id: string, newDate: string, newTime: string, displayTime: string) => void;
-  uploadResume: (fileName: string, fileSizeLabel: string, targetRole: string, dataUrl?: string) => void;
-  setPrimaryResume: (id: string) => void;
-  deleteResume: (id: string) => void;
+  ) => Promise<boolean>;
+  rescheduleInterview: (
+    id: string,
+    newDate: string,
+    newTime: string,
+    displayTime: string
+  ) => Promise<boolean>;
+  uploadResume: (
+    fileName: string,
+    fileSizeLabel: string,
+    targetRole: string,
+    dataUrl?: string
+  ) => Promise<boolean>;
+  setPrimaryResume: (id: string) => Promise<boolean>;
+  deleteResume: (id: string) => Promise<boolean>;
+  fetchResumeContent: (id: string) => Promise<string | null>;
+  generateInterviewPrep: (
+    payload: AiPrepPayload
+  ) => Promise<{ ok: boolean; notes?: string; questions?: string[]; error?: string }>;
   addEducation: (item: Omit<EducationItem, 'id'>) => Promise<boolean>;
   updateEducation: (id: string, partial: Partial<Omit<EducationItem, 'id'>>) => Promise<boolean>;
   deleteEducation: (id: string) => Promise<boolean>;
   updateSkillGroups: (groups: SkillGroup[]) => Promise<boolean>;
   updateSettings: (partial: Partial<UserSettings>) => Promise<boolean>;
-  markAllNotificationsRead: () => void;
-  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
   resetAllData: () => Promise<void>;
+  exportWorkspaceBackup: () => Promise<string | null>;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   profileLoading: boolean;
   profileError: string | null;
   refreshProfile: () => Promise<void>;
+  workspaceLoading: boolean;
+  workspaceError: string | null;
+  refreshWorkspace: () => Promise<void>;
   userAuth: {
     user: AuthUser | null;
     token: string | null;
@@ -853,7 +404,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   const { authToken: adminToken, config: adminConfig, statusLoading: adminStatusLoading } =
     useAdminAuth();
 
-  const [state, setState] = useState<CareerState>(loadInitialState);
+  const [state, setState] = useState<CareerState>(DEFAULT_STATE);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [selectedApplicationId, setSelectedApplicationId] = useState<string>('app-1');
   const [editingApplicationId, setEditingApplicationId] = useState<string | null>(null);
@@ -868,6 +419,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   const [supportRequests, setSupportRequests] = useState<SupportRequestItem[]>([]);
   const [applicationsLoading, setApplicationsLoading] = useState<boolean>(true);
   const [applicationsError, setApplicationsError] = useState<string | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState<boolean>(true);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [pipelineStats, setPipelineStats] = useState<PipelineStats>({
     total: 0,
     statusCounts: {
@@ -925,6 +478,71 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     [effectiveToken]
   );
 
+  const syncStatsFromServer = useCallback(async () => {
+    try {
+      const res = await applicationsApi.getStats(effectiveToken);
+      setPipelineStats(res.stats);
+    } catch {
+      // Ignore secondary stats refresh errors
+    }
+  }, [effectiveToken]);
+
+  const refreshFeed = useCallback(async () => {
+    try {
+      const [activitiesRes, notificationsRes] = await Promise.all([
+        feedApi.listActivities(effectiveToken),
+        feedApi.listNotifications(effectiveToken),
+      ]);
+      setState((prev) => ({
+        ...prev,
+        activities: activitiesRes.activities,
+        notifications: notificationsRes.notifications,
+      }));
+    } catch {
+      // Feed refresh is non-fatal; the next workspace reload retries it.
+    }
+  }, [effectiveToken]);
+
+  const refreshWorkspace = useCallback(
+    async (overrideToken?: string | null) => {
+      if (adminStatusLoading) {
+        return;
+      }
+      const tokenToUse = overrideToken !== undefined ? overrideToken : effectiveToken;
+      if (adminConfig.requireLoginOnLaunch && !tokenToUse) {
+        setWorkspaceLoading(false);
+        setWorkspaceError(null);
+        return;
+      }
+
+      setWorkspaceLoading(true);
+      try {
+        const [interviewsRes, resumesRes, activitiesRes, notificationsRes] =
+          await Promise.all([
+            interviewsApi.list(tokenToUse),
+            resumesApi.list(tokenToUse),
+            feedApi.listActivities(tokenToUse),
+            feedApi.listNotifications(tokenToUse),
+          ]);
+        setState((prev) => ({
+          ...prev,
+          interviews: interviewsRes.interviews,
+          resumes: resumesRes.resumes,
+          activities: activitiesRes.activities,
+          notifications: notificationsRes.notifications,
+        }));
+        setWorkspaceError(null);
+      } catch (err) {
+        setWorkspaceError(
+          err instanceof Error ? err.message : 'Unable to load workspace data from backend.'
+        );
+      } finally {
+        setWorkspaceLoading(false);
+      }
+    },
+    [adminStatusLoading, adminConfig.requireLoginOnLaunch, effectiveToken]
+  );
+
   const refreshProfile = useCallback(async () => {
     if (adminStatusLoading) {
       return;
@@ -975,15 +593,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refreshProfile();
     void refreshApplications();
-  }, [refreshProfile, refreshApplications, adminConfig.accountTierOverride]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore quota errors if very large file dataUrl was stored
-    }
-  }, [state]);
+    void refreshWorkspace();
+  }, [refreshProfile, refreshApplications, refreshWorkspace, adminConfig.accountTierOverride]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -999,19 +610,6 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 3200);
-  };
-
-  const pushActivity = (
-    prev: CareerState,
-    item: Omit<ActivityItem, 'id' | 'createdAt' | 'timestampLabel'>
-  ): ActivityItem[] => {
-    const nextItem: ActivityItem = {
-      ...item,
-      id: `act-${Date.now()}`,
-      timestampLabel: 'Just now',
-      createdAt: Date.now(),
-    };
-    return [nextItem, ...prev.activities].slice(0, 10);
   };
 
   const openApplicationDetails = (id: string) => {
@@ -1036,15 +634,6 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const syncStatsFromServer = async () => {
-    try {
-      const res = await applicationsApi.getStats(effectiveToken);
-      setPipelineStats(res.stats);
-    } catch {
-      // Ignore secondary stats refresh errors
-    }
-  };
-
   const saveApplication = async (
     data: Omit<Application, 'id' | 'notesList' | 'timeline' | 'checklist'>,
     existingId?: string | null
@@ -1052,20 +641,11 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     try {
       if (existingId) {
         const res = await applicationsApi.update(existingId, data, effectiveToken);
-        const updated = res.application;
-        setState((prev) => ({
-          ...prev,
-          applications: prev.applications.map((app) => (app.id === existingId ? updated : app)),
-          activities: pushActivity(prev, {
-            type: 'status',
-            prefixText: 'Updated application for ',
-            highlightText: updated.company,
-            suffixText: ` (${updated.role}).`,
-          }),
-        }));
+        replaceApplicationInState(res.application);
         void syncStatsFromServer();
-        showToast(`Updated ${updated.company} application`);
-        return { id: updated.id };
+        void refreshFeed();
+        showToast(`Updated ${res.application.company} application`);
+        return { id: res.application.id };
       }
 
       const primaryResume = state.resumes.find((r) => r.isPrimary);
@@ -1076,20 +656,14 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         },
         effectiveToken
       );
-      const created = res.application;
       setState((prev) => ({
         ...prev,
-        applications: [created, ...prev.applications],
-        activities: pushActivity(prev, {
-          type: 'applied',
-          prefixText: 'Applied to ',
-          highlightText: created.company,
-          suffixText: ` as ${created.role}.`,
-        }),
+        applications: [res.application, ...prev.applications],
       }));
       void syncStatsFromServer();
-      showToast(`Added ${created.company} — ${created.role}`);
-      return { id: created.id };
+      void refreshFeed();
+      showToast(`Added ${res.application.company} — ${res.application.role}`);
+      return { id: res.application.id };
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save application';
       showToast(message);
@@ -1104,21 +678,9 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   ): Promise<boolean> => {
     try {
       const res = await applicationsApi.updateStatus(id, status, note, effectiveToken);
-      const updated = res.application;
-      setState((prev) => ({
-        ...prev,
-        applications: prev.applications.map((app) => (app.id === id ? updated : app)),
-        activities: pushActivity(prev, {
-          type: status === 'Selected' ? 'offer' : 'status',
-          prefixText:
-            status === 'Selected'
-              ? 'Received job offer from '
-              : `Moved ${updated.company} to ${status} — `,
-          highlightText: status === 'Selected' ? updated.company : updated.role,
-          suffixText: '.',
-        }),
-      }));
+      replaceApplicationInState(res.application);
       void syncStatsFromServer();
+      void refreshFeed();
       showToast(`Status updated to ${status}`);
       return true;
     } catch (err) {
@@ -1128,23 +690,16 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteApplication = async (id: string): Promise<boolean> => {
-    const target = state.applications.find((a) => a.id === id);
     try {
       await applicationsApi.remove(id, effectiveToken);
       setState((prev) => ({
         ...prev,
         applications: prev.applications.filter((a) => a.id !== id),
         interviews: prev.interviews.filter((i) => i.applicationId !== id),
-        activities: target
-          ? pushActivity(prev, {
-              type: 'status',
-              prefixText: 'Removed application for ',
-              highlightText: target.company,
-              suffixText: '.',
-            })
-          : prev.activities,
       }));
       void syncStatsFromServer();
+      void refreshFeed();
+      void refreshWorkspace();
       if (selectedApplicationId === id) {
         setActiveTab('applications');
       }
@@ -1237,172 +792,183 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const scheduleInterview = (interview: Omit<Interview, 'id'>) => {
-    const newInterview: Interview = {
-      ...interview,
-      id: `int-${Date.now()}`,
-    };
-    const existingApp = state.applications.find((a) => a.id === interview.applicationId);
-    const shouldPromoteStatus =
-      existingApp && existingApp.status !== 'Interview' && existingApp.status !== 'Selected';
-
-    setState((prev) => {
-      const updatedApps = prev.applications.map((app) => {
-        if (app.id !== interview.applicationId) return app;
-        const alreadyInterview = app.status === 'Interview' || app.status === 'Selected';
-        return {
-          ...app,
-          status: alreadyInterview ? app.status : ('Interview' as ApplicationStatus),
-          timeline: [
-            ...app.timeline,
-            {
-              id: `tl-${Date.now()}`,
-              title: `${interview.roundType} Scheduled`,
-              date: interview.displayTime,
-              description: `${interview.format} session scheduled (${interview.interviewerInfo || 'Details added'}).`,
-              status: 'Interview' as ApplicationStatus,
-            },
-          ],
-        };
-      });
-
-      return {
+  const scheduleInterview = async (
+    interview: ScheduleInterviewPayload
+  ): Promise<boolean> => {
+    try {
+      const res = await interviewsApi.create(
+        {
+          ...interview,
+          actionUrl: interview.actionUrl?.trim() || undefined,
+          interviewerInfo: interview.interviewerInfo?.trim() || undefined,
+          prepNotes: interview.prepNotes?.trim() || undefined,
+        },
+        effectiveToken
+      );
+      setState((prev) => ({
         ...prev,
-        applications: updatedApps,
-        interviews: [newInterview, ...prev.interviews],
-        activities: pushActivity(prev, {
-          type: 'interview',
-          prefixText: 'Scheduled interview for ',
-          highlightText: interview.company,
-          suffixText: '.',
-        }),
-        notifications: [
-          {
-            id: `notif-${Date.now()}`,
-            title: `Scheduled: ${interview.company}`,
-            detail: `${interview.role} — ${interview.displayTime}`,
-            timeLabel: interview.countdownLabel,
-            read: false,
-            targetTab: 'interviews',
-          },
-          ...prev.notifications,
-        ],
-      };
-    });
-
-    if (shouldPromoteStatus && existingApp) {
-      void applicationsApi
-        .updateStatus(
-          existingApp.id,
-          'Interview',
-          `${interview.roundType} (${interview.format}) scheduled for ${interview.displayTime}.`,
-          effectiveToken
-        )
-        .then((res) => {
-          replaceApplicationInState(res.application);
-          void syncStatsFromServer();
-        })
-        .catch(() => {
-          // Keep optimistic local timeline if backend unavailable
-        });
+        interviews: [res.interview, ...prev.interviews],
+        applications: prev.applications.map((app) =>
+          app.id === res.application.id ? res.application : app
+        ),
+      }));
+      void syncStatsFromServer();
+      void refreshFeed();
+      showToast(`Interview scheduled with ${res.interview.company}`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to schedule interview');
+      return false;
     }
-
-    showToast(`Interview scheduled with ${interview.company}`);
   };
 
-  const updateInterviewPrepNotes = (id: string, prepNotes: string) => {
-    setState((prev) => ({
-      ...prev,
-      interviews: prev.interviews.map((item) =>
-        item.id === id ? { ...item, prepNotes } : item
-      ),
-    }));
+  const updateInterviewPrepNotes = async (
+    id: string,
+    prepNotes: string
+  ): Promise<boolean> => {
+    try {
+      const res = await interviewsApi.update(id, { prepNotes }, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.map((item) =>
+          item.id === id ? res.interview : item
+        ),
+      }));
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save prep notes');
+      return false;
+    }
   };
 
-  const updateInterviewReminderLeadTime = (
+  const updateInterviewReminderLeadTime = async (
     id: string,
     leadTime: Interview['reminderLeadTime']
-  ) => {
-    setState((prev) => ({
-      ...prev,
-      interviews: prev.interviews.map((item) =>
-        item.id === id ? { ...item, reminderLeadTime: leadTime } : item
-      ),
-    }));
-    showToast(`Reminder set to ${leadTime}`);
+  ): Promise<boolean> => {
+    try {
+      const res = await interviewsApi.update(
+        id,
+        { reminderLeadTime: leadTime },
+        effectiveToken
+      );
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.map((item) =>
+          item.id === id ? res.interview : item
+        ),
+      }));
+      showToast(`Reminder set to ${leadTime}`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update reminder');
+      return false;
+    }
   };
 
-  const rescheduleInterview = (
+  const rescheduleInterview = async (
     id: string,
     newDate: string,
-    newTime: string,
-    displayTime: string
-  ) => {
-    setState((prev) => ({
-      ...prev,
-      interviews: prev.interviews.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              scheduledDate: newDate,
-              scheduledTime: newTime,
-              displayTime,
-              countdownLabel: 'Rescheduled',
-            }
-          : item
-      ),
-    }));
-    showToast('Interview rescheduled');
+    newTime: string
+  ): Promise<boolean> => {
+    try {
+      const res = await interviewsApi.update(
+        id,
+        { scheduledDate: newDate, scheduledTime: newTime },
+        effectiveToken
+      );
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.map((item) =>
+          item.id === id ? res.interview : item
+        ),
+      }));
+      showToast('Interview rescheduled');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to reschedule interview');
+      return false;
+    }
   };
 
-  const uploadResume = (
+  const uploadResume = async (
     fileName: string,
     fileSizeLabel: string,
     targetRole: string,
     dataUrl?: string
-  ) => {
-    const newResume: ResumeItem = {
-      id: `res-${Date.now()}`,
-      fileName,
-      uploadedAt: 'Uploaded just now',
-      fileSizeLabel,
-      targetRole: targetRole || 'Targeted resume version',
-      isPrimary: state.resumes.length === 0,
-      dataUrl,
-    };
-    setState((prev) => ({
-      ...prev,
-      resumes: [newResume, ...prev.resumes],
-      activities: pushActivity(prev, {
-        type: 'resume',
-        prefixText: 'Uploaded ',
-        highlightText: fileName,
-        suffixText: '.',
-      }),
-    }));
-    showToast(`Uploaded ${fileName}`);
-  };
-
-  const setPrimaryResume = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      resumes: prev.resumes.map((r) => ({ ...r, isPrimary: r.id === id })),
-    }));
-    showToast('Primary resume updated');
-  };
-
-  const deleteResume = (id: string) => {
-    setState((prev) => {
-      const remaining = prev.resumes.filter((r) => r.id !== id);
-      if (remaining.length > 0 && !remaining.some((r) => r.isPrimary)) {
-        remaining[0] = { ...remaining[0], isPrimary: true };
-      }
-      return {
+  ): Promise<boolean> => {
+    try {
+      const res = await resumesApi.upload(
+        {
+          fileName,
+          fileSizeLabel,
+          ...(targetRole.trim() ? { targetRole: targetRole.trim() } : {}),
+          ...(dataUrl ? { dataUrl } : {}),
+        },
+        effectiveToken
+      );
+      setState((prev) => ({
         ...prev,
-        resumes: remaining,
+        resumes: [res.resume, ...prev.resumes],
+      }));
+      void refreshFeed();
+      showToast(`Uploaded ${res.resume.fileName}`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to upload resume');
+      return false;
+    }
+  };
+
+  const setPrimaryResume = async (id: string): Promise<boolean> => {
+    try {
+      const res = await resumesApi.promotePrimary(id, effectiveToken);
+      setState((prev) => ({ ...prev, resumes: res.resumes }));
+      showToast('Primary resume updated');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update primary resume');
+      return false;
+    }
+  };
+
+  const deleteResume = async (id: string): Promise<boolean> => {
+    try {
+      const res = await resumesApi.remove(id, effectiveToken);
+      setState((prev) => ({ ...prev, resumes: res.resumes }));
+      void refreshApplications();
+      showToast('Resume removed');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove resume');
+      return false;
+    }
+  };
+
+  const fetchResumeContent = async (id: string): Promise<string | null> => {
+    try {
+      const res = await resumesApi.getContent(id, effectiveToken);
+      return res.resume.dataUrl;
+    } catch {
+      return null;
+    }
+  };
+
+  const generateInterviewPrep = async (
+    payload: AiPrepPayload
+  ): Promise<{ ok: boolean; notes?: string; questions?: string[]; error?: string }> => {
+    try {
+      const res = await aiApi.generateInterviewPrep(payload, effectiveToken);
+      return {
+        ok: true,
+        notes: res.prep.notes,
+        questions: res.prep.questions,
       };
-    });
-    showToast('Resume removed');
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'AI prep generation failed.',
+      };
+    }
   };
 
   const addEducation = async (item: Omit<EducationItem, 'id'>): Promise<boolean> => {
@@ -1475,7 +1041,6 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
       settings: { ...prev.settings, ...partial },
     }));
 
-    // Only persist fields managed by Module 2 profile API
     const apiPayload: Partial<UserSettings> = {};
     if (partial.name !== undefined) apiPayload.name = partial.name;
     if (partial.email !== undefined) apiPayload.email = partial.email;
@@ -1529,6 +1094,10 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         skillGroups: res.profile.skillGroups,
       }));
       setSupportRequests([]);
+      await Promise.all([
+        refreshApplications(res.token),
+        refreshWorkspace(res.token),
+      ]);
       showToast(`Welcome, ${res.user.name}`);
       return true;
     } catch (err) {
@@ -1556,6 +1125,10 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
       } catch {
         setSupportRequests([]);
       }
+      await Promise.all([
+        refreshApplications(res.token),
+        refreshWorkspace(res.token),
+      ]);
       showToast(`Signed in as ${res.user.name}`);
       return true;
     } catch (err) {
@@ -1575,6 +1148,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         // Ignore network errors on logout
       }
     }
+    await Promise.all([refreshApplications(null), refreshWorkspace(null)]);
     showToast('Signed out of user session');
   };
 
@@ -1632,30 +1206,74 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const markAllNotificationsRead = () => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => ({ ...n, read: true })),
-    }));
-  };
-
-  const markNotificationRead = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      notifications: prev.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
-    }));
-  };
-
-  const resetAllData = async () => {
-    localStorage.removeItem(STORAGE_KEY);
+  const markAllNotificationsRead = async (): Promise<void> => {
     try {
-      const [profile, appsRes] = await Promise.all([
+      const res = await feedApi.markAllNotificationsRead(effectiveToken);
+      setState((prev) => ({ ...prev, notifications: res.notifications }));
+    } catch {
+      showToast('Could not update notifications');
+    }
+  };
+
+  const markNotificationRead = async (id: string): Promise<void> => {
+    try {
+      const res = await feedApi.markNotificationRead(id, effectiveToken);
+      setState((prev) => ({ ...prev, notifications: res.notifications }));
+    } catch {
+      // Non-fatal: leave the notification unread for the next attempt.
+    }
+  };
+
+  const exportWorkspaceBackup = async (): Promise<string | null> => {
+    try {
+      const [profile, apps, interviews, resumes, activities, notifications] =
+        await Promise.all([
+          profileApi.getProfile(effectiveToken),
+          applicationsApi.list({}, effectiveToken),
+          interviewsApi.list(effectiveToken),
+          resumesApi.list(effectiveToken),
+          feedApi.listActivities(effectiveToken),
+          feedApi.listNotifications(effectiveToken),
+        ]);
+      return JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          profile: {
+            user: profile.user,
+            settings: profile.settings,
+            education: profile.education,
+            skillGroups: profile.skillGroups,
+          },
+          applications: apps.applications,
+          interviews: interviews.interviews,
+          resumes: resumes.resumes,
+          activities: activities.activities,
+          notifications: notifications.notifications,
+        },
+        null,
+        2
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  const resetAllData = async (): Promise<void> => {
+    try {
+      const [profile, appsRes, interviewsRes, resumesRes, feedRes] = await Promise.all([
         profileApi.resetProfile(effectiveToken),
         applicationsApi.reset(effectiveToken),
+        interviewsApi.reset(effectiveToken),
+        resumesApi.reset(effectiveToken),
+        feedApi.resetFeed(effectiveToken),
       ]);
       setState({
         ...DEFAULT_STATE,
         applications: appsRes.applications,
+        interviews: interviewsRes.interviews,
+        resumes: resumesRes.resumes,
+        activities: feedRes.activities,
+        notifications: feedRes.notifications,
         settings: profile.settings,
         education: profile.education,
         skillGroups: profile.skillGroups,
@@ -1664,7 +1282,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
       setHasPassword(profile.hasPassword);
       void syncStatsFromServer();
     } catch {
-      setState(DEFAULT_STATE);
+      showToast('Could not reach the backend to reset workspace data');
+      return;
     }
     setActiveTab('dashboard');
     showToast('Workspace reset to default state');
@@ -1702,6 +1321,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         uploadResume,
         setPrimaryResume,
         deleteResume,
+        fetchResumeContent,
+        generateInterviewPrep,
         addEducation,
         updateEducation,
         deleteEducation,
@@ -1710,11 +1331,15 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         markAllNotificationsRead,
         markNotificationRead,
         resetAllData,
+        exportWorkspaceBackup,
         toastMessage,
         showToast,
         profileLoading,
         profileError,
         refreshProfile,
+        workspaceLoading,
+        workspaceError,
+        refreshWorkspace,
         userAuth: {
           user: authUser,
           token: userToken,
@@ -1741,3 +1366,4 @@ export function useCareer() {
   if (!ctx) throw new Error('useCareer must be used within CareerProvider');
   return ctx;
 }
+
