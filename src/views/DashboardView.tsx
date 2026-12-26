@@ -21,6 +21,9 @@ export function DashboardView({
 }: DashboardViewProps) {
   const {
     applications,
+    pipelineStats,
+    applicationsError,
+    refreshApplications,
     interviews,
     activities,
     settings,
@@ -29,18 +32,29 @@ export function DashboardView({
     openApplicationDetails,
   } = useCareer();
 
-  const totalApps = applications.length;
+  const totalApps = pipelineStats.total || applications.length;
   const activeInterviewsCount = interviews.length;
-  const respondedCount = applications.filter((a) => a.status !== 'Applied').length;
-  const responseRate = totalApps > 0 ? Math.round((respondedCount / totalApps) * 100) : 0;
+  const respondedCount =
+    pipelineStats.total > 0
+      ? pipelineStats.respondedCount
+      : applications.filter((a) => a.status !== 'Applied').length;
+  const responseRate =
+    pipelineStats.total > 0
+      ? pipelineStats.responseRate
+      : totalApps > 0
+      ? Math.round((respondedCount / totalApps) * 100)
+      : 0;
 
-  const statusCounts = PIPELINE_STATUSES.reduce<Record<ApplicationStatus, number>>(
-    (acc, status) => {
-      acc[status] = applications.filter((a) => a.status === status).length;
-      return acc;
-    },
-    { Applied: 0, Shortlisted: 0, Interview: 0, Selected: 0, Rejected: 0 }
-  );
+  const statusCounts =
+    pipelineStats.total > 0
+      ? pipelineStats.statusCounts
+      : PIPELINE_STATUSES.reduce<Record<ApplicationStatus, number>>(
+          (acc, status) => {
+            acc[status] = applications.filter((a) => a.status === status).length;
+            return acc;
+          },
+          { Applied: 0, Shortlisted: 0, Interview: 0, Selected: 0, Rejected: 0 }
+        );
 
   const firstName = settings.name.split(' ')[0] || 'there';
   const displayedInterviews = interviews.slice(0, 2);
@@ -72,6 +86,22 @@ export function DashboardView({
 
   return (
     <div className="flex flex-col gap-8">
+      {applicationsError && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300/70 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+        >
+          <span>{applicationsError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshApplications()}
+            className="font-semibold underline shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Welcome Banner / Quick Actions Row */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-surface-container-lowest dark:bg-slate-900 p-6 rounded-xl border border-outline-variant/40 dark:border-slate-800 shadow-sm">
         <div>

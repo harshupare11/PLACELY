@@ -1,5 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { ApiClientError } from '../services/apiClient';
+import {
+  applicationsApi,
+  type ListApplicationsParams,
+  type ListApplicationsResponse,
+  type PipelineStats,
+} from '../services/applicationsApi';
 import { profileApi } from '../services/profileApi';
 import {
   ActivityItem,
@@ -770,13 +776,26 @@ interface CareerContextValue extends CareerState {
   saveApplication: (
     data: Omit<Application, 'id' | 'notesList' | 'timeline' | 'checklist'>,
     existingId?: string | null
-  ) => string;
-  updateApplicationStatus: (id: string, status: ApplicationStatus, note?: string) => void;
-  deleteApplication: (id: string) => void;
-  addApplicationNote: (appId: string, text: string) => void;
-  updateApplicationNotes: (appId: string, notes: string) => void;
-  toggleChecklistItem: (appId: string, itemId: string) => void;
-  addChecklistItem: (appId: string, text: string) => void;
+  ) => Promise<{ id: string | null; error?: string }>;
+  updateApplicationStatus: (
+    id: string,
+    status: ApplicationStatus,
+    note?: string
+  ) => Promise<boolean>;
+  deleteApplication: (id: string) => Promise<boolean>;
+  addApplicationNote: (appId: string, text: string) => Promise<boolean>;
+  deleteApplicationNote: (appId: string, noteId: string) => Promise<boolean>;
+  updateApplicationNotes: (appId: string, notes: string) => Promise<boolean>;
+  toggleChecklistItem: (appId: string, itemId: string) => Promise<boolean>;
+  addChecklistItem: (appId: string, text: string) => Promise<boolean>;
+  deleteChecklistItem: (appId: string, itemId: string) => Promise<boolean>;
+  applicationsLoading: boolean;
+  applicationsError: string | null;
+  pipelineStats: PipelineStats;
+  refreshApplications: () => Promise<void>;
+  fetchApplicationsPage: (
+    params: ListApplicationsParams
+  ) => Promise<ListApplicationsResponse>;
   scheduleInterview: (interview: Omit<Interview, 'id'>) => void;
   updateInterviewPrepNotes: (id: string, prepNotes: string) => void;
   updateInterviewReminderLeadTime: (
@@ -847,9 +866,64 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   const [profileLoading, setProfileLoading] = useState<boolean>(true);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [supportRequests, setSupportRequests] = useState<SupportRequestItem[]>([]);
+  const [applicationsLoading, setApplicationsLoading] = useState<boolean>(true);
+  const [applicationsError, setApplicationsError] = useState<string | null>(null);
+  const [pipelineStats, setPipelineStats] = useState<PipelineStats>({
+    total: 0,
+    statusCounts: {
+      Applied: 0,
+      Shortlisted: 0,
+      Interview: 0,
+      Selected: 0,
+      Rejected: 0,
+    },
+    respondedCount: 0,
+    responseRate: 0,
+  });
 
   const effectiveToken = userToken || adminToken || null;
   const clearUserAuthError = useCallback(() => setUserAuthError(null), []);
+
+  const refreshApplications = useCallback(
+    async (overrideToken?: string | null) => {
+      if (adminStatusLoading) {
+        return;
+      }
+      const tokenToUse = overrideToken !== undefined ? overrideToken : effectiveToken;
+      if (adminConfig.requireLoginOnLaunch && !tokenToUse) {
+        setApplicationsLoading(false);
+        setApplicationsError(null);
+        return;
+      }
+
+      setApplicationsLoading(true);
+      try {
+        const res = await applicationsApi.list({}, tokenToUse);
+        setState((prev) => ({
+          ...prev,
+          applications: res.applications,
+        }));
+        setPipelineStats(res.stats);
+        setApplicationsError(null);
+      } catch (err) {
+        setApplicationsError(
+          err instanceof Error ? err.message : 'Unable to load applications from backend.'
+        );
+      } finally {
+        setApplicationsLoading(false);
+      }
+    },
+    [adminStatusLoading, adminConfig.requireLoginOnLaunch, effectiveToken]
+  );
+
+  const fetchApplicationsPage = useCallback(
+    async (params: ListApplicationsParams): Promise<ListApplicationsResponse> => {
+      const res = await applicationsApi.list(params, effectiveToken);
+      setPipelineStats(res.stats);
+      return res;
+    },
+    [effectiveToken]
+  );
 
   const refreshProfile = useCallback(async () => {
     if (adminStatusLoading) {
@@ -900,7 +974,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void refreshProfile();
-  }, [refreshProfile, adminConfig.accountTierOverride]);
+    void refreshApplications();
+  }, [refreshProfile, refreshApplications, adminConfig.accountTierOverride]);
 
   useEffect(() => {
     try {
@@ -954,154 +1029,109 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
     setActiveTab('add-application');
   };
 
-  const saveApplication = (
+  const replaceApplicationInState = (updatedApp: Application) => {
+    setState((prev) => ({
+      ...prev,
+      applications: prev.applications.map((a) => (a.id === updatedApp.id ? updatedApp : a)),
+    }));
+  };
+
+  const syncStatsFromServer = async () => {
+    try {
+      const res = await applicationsApi.getStats(effectiveToken);
+      setPipelineStats(res.stats);
+    } catch {
+      // Ignore secondary stats refresh errors
+    }
+  };
+
+  const saveApplication = async (
     data: Omit<Application, 'id' | 'notesList' | 'timeline' | 'checklist'>,
     existingId?: string | null
-  ): string => {
-    if (existingId) {
-      setState((prev) => {
-        const updatedApps = prev.applications.map((app) => {
-          if (app.id !== existingId) return app;
-          const statusChanged = app.status !== data.status;
-          const nextTimeline = statusChanged
-            ? [
-                ...app.timeline,
-                {
-                  id: `tl-${Date.now()}`,
-                  title: data.status === 'Selected' ? 'Offer Received' : `${data.status} Stage`,
-                  date: new Date().toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  }),
-                  description: `Application updated to ${data.status}.`,
-                  status: data.status,
-                },
-              ]
-            : app.timeline;
-          return {
-            ...app,
-            ...data,
-            timeline: nextTimeline,
-          };
-        });
-
-        return {
+  ): Promise<{ id: string | null; error?: string }> => {
+    try {
+      if (existingId) {
+        const res = await applicationsApi.update(existingId, data, effectiveToken);
+        const updated = res.application;
+        setState((prev) => ({
           ...prev,
-          applications: updatedApps,
+          applications: prev.applications.map((app) => (app.id === existingId ? updated : app)),
           activities: pushActivity(prev, {
             type: 'status',
             prefixText: 'Updated application for ',
-            highlightText: data.company,
-            suffixText: ` (${data.role}).`,
+            highlightText: updated.company,
+            suffixText: ` (${updated.role}).`,
           }),
-        };
-      });
-      showToast(`Updated ${data.company} application`);
-      return existingId;
-    }
+        }));
+        void syncStatsFromServer();
+        showToast(`Updated ${updated.company} application`);
+        return { id: updated.id };
+      }
 
-    const newId = `app-${Date.now()}`;
-    const formattedDate = data.appliedDate
-      ? new Date(`${data.appliedDate}T00:00:00`).toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        })
-      : 'Today';
-
-    const primaryResume = state.resumes.find((r) => r.isPrimary);
-
-    const newApp: Application = {
-      ...data,
-      id: newId,
-      attachedResumeId: primaryResume?.id,
-      notesList: data.notes.trim()
-        ? [
-            {
-              id: `note-${Date.now()}`,
-              text: data.notes.trim(),
-              createdAt: 'Just now',
-            },
-          ]
-        : [],
-      timeline: [
+      const primaryResume = state.resumes.find((r) => r.isPrimary);
+      const res = await applicationsApi.create(
         {
-          id: `tl-${Date.now()}`,
-          title: 'Application Submitted',
-          date: formattedDate,
-          description: `Applied for ${data.role} at ${data.company}.`,
-          status: data.status,
+          ...data,
+          attachedResumeId: data.attachedResumeId ?? primaryResume?.id,
         },
-      ],
-      checklist: [
-        { id: `chk-${Date.now()}`, text: `Research ${data.company} product & engineering blog`, completed: false },
-      ],
-    };
-
-    setState((prev) => ({
-      ...prev,
-      applications: [newApp, ...prev.applications],
-      activities: pushActivity(prev, {
-        type: 'applied',
-        prefixText: 'Applied to ',
-        highlightText: data.company,
-        suffixText: ` as ${data.role}.`,
-      }),
-    }));
-
-    showToast(`Added ${data.company} — ${data.role}`);
-    return newId;
+        effectiveToken
+      );
+      const created = res.application;
+      setState((prev) => ({
+        ...prev,
+        applications: [created, ...prev.applications],
+        activities: pushActivity(prev, {
+          type: 'applied',
+          prefixText: 'Applied to ',
+          highlightText: created.company,
+          suffixText: ` as ${created.role}.`,
+        }),
+      }));
+      void syncStatsFromServer();
+      showToast(`Added ${created.company} — ${created.role}`);
+      return { id: created.id };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to save application';
+      showToast(message);
+      return { id: null, error: message };
+    }
   };
 
-  const updateApplicationStatus = (id: string, status: ApplicationStatus, note?: string) => {
-    setState((prev) => {
-      const target = prev.applications.find((a) => a.id === id);
-      if (!target) return prev;
-      const updatedApps = prev.applications.map((app) => {
-        if (app.id !== id) return app;
-        const formatted = new Date().toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        });
-        return {
-          ...app,
-          status,
-          timeline: [
-            ...app.timeline,
-            {
-              id: `tl-${Date.now()}`,
-              title: status === 'Selected' ? 'Offer Received' : `${status} Stage`,
-              date: formatted,
-              description: note?.trim() || `Status updated from ${app.status} to ${status}.`,
-              status,
-            },
-          ],
-        };
-      });
-
-      return {
+  const updateApplicationStatus = async (
+    id: string,
+    status: ApplicationStatus,
+    note?: string
+  ): Promise<boolean> => {
+    try {
+      const res = await applicationsApi.updateStatus(id, status, note, effectiveToken);
+      const updated = res.application;
+      setState((prev) => ({
         ...prev,
-        applications: updatedApps,
+        applications: prev.applications.map((app) => (app.id === id ? updated : app)),
         activities: pushActivity(prev, {
           type: status === 'Selected' ? 'offer' : 'status',
           prefixText:
             status === 'Selected'
               ? 'Received job offer from '
-              : `Moved ${target.company} to ${status} — `,
-          highlightText: status === 'Selected' ? target.company : target.role,
+              : `Moved ${updated.company} to ${status} — `,
+          highlightText: status === 'Selected' ? updated.company : updated.role,
           suffixText: '.',
         }),
-      };
-    });
-    showToast(`Status updated to ${status}`);
+      }));
+      void syncStatsFromServer();
+      showToast(`Status updated to ${status}`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update status');
+      return false;
+    }
   };
 
-  const deleteApplication = (id: string) => {
-    setState((prev) => {
-      const target = prev.applications.find((a) => a.id === id);
-      return {
+  const deleteApplication = async (id: string): Promise<boolean> => {
+    const target = state.applications.find((a) => a.id === id);
+    try {
+      await applicationsApi.remove(id, effectiveToken);
+      setState((prev) => ({
         ...prev,
         applications: prev.applications.filter((a) => a.id !== id),
         interviews: prev.interviews.filter((i) => i.applicationId !== id),
@@ -1113,84 +1143,98 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
               suffixText: '.',
             })
           : prev.activities,
-      };
-    });
-    if (selectedApplicationId === id) {
-      setActiveTab('applications');
+      }));
+      void syncStatsFromServer();
+      if (selectedApplicationId === id) {
+        setActiveTab('applications');
+      }
+      showToast('Application removed');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete application');
+      return false;
     }
-    showToast('Application removed');
   };
 
-  const addApplicationNote = (appId: string, text: string) => {
+  const addApplicationNote = async (appId: string, text: string): Promise<boolean> => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    setState((prev) => ({
-      ...prev,
-      applications: prev.applications.map((app) =>
-        app.id === appId
-          ? {
-              ...app,
-              notesList: [
-                ...app.notesList,
-                {
-                  id: `note-${Date.now()}`,
-                  text: trimmed,
-                  createdAt: new Date().toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                  }),
-                },
-              ],
-            }
-          : app
-      ),
-    }));
-    showToast('Note added');
+    if (!trimmed) return false;
+    try {
+      const res = await applicationsApi.addNote(appId, trimmed, effectiveToken);
+      replaceApplicationInState(res.application);
+      showToast('Note added');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add note');
+      return false;
+    }
   };
 
-  const updateApplicationNotes = (appId: string, notes: string) => {
-    setState((prev) => ({
-      ...prev,
-      applications: prev.applications.map((app) =>
-        app.id === appId ? { ...app, notes } : app
-      ),
-    }));
-    showToast('Notes updated');
+  const deleteApplicationNote = async (appId: string, noteId: string): Promise<boolean> => {
+    try {
+      const res = await applicationsApi.deleteNote(appId, noteId, effectiveToken);
+      replaceApplicationInState(res.application);
+      showToast('Note deleted');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete note');
+      return false;
+    }
   };
 
-  const toggleChecklistItem = (appId: string, itemId: string) => {
-    setState((prev) => ({
-      ...prev,
-      applications: prev.applications.map((app) =>
-        app.id === appId
-          ? {
-              ...app,
-              checklist: app.checklist.map((item) =>
-                item.id === itemId ? { ...item, completed: !item.completed } : item
-              ),
-            }
-          : app
-      ),
-    }));
+  const updateApplicationNotes = async (appId: string, notes: string): Promise<boolean> => {
+    try {
+      const res = await applicationsApi.update(appId, { notes }, effectiveToken);
+      replaceApplicationInState(res.application);
+      showToast('Notes updated');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update notes');
+      return false;
+    }
   };
 
-  const addChecklistItem = (appId: string, text: string) => {
+  const toggleChecklistItem = async (appId: string, itemId: string): Promise<boolean> => {
+    const targetApp = state.applications.find((a) => a.id === appId);
+    const targetItem = targetApp?.checklist.find((c) => c.id === itemId);
+    if (!targetItem) return false;
+    try {
+      const res = await applicationsApi.updateChecklistItem(
+        appId,
+        itemId,
+        { completed: !targetItem.completed },
+        effectiveToken
+      );
+      replaceApplicationInState(res.application);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update checklist');
+      return false;
+    }
+  };
+
+  const addChecklistItem = async (appId: string, text: string): Promise<boolean> => {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    setState((prev) => ({
-      ...prev,
-      applications: prev.applications.map((app) =>
-        app.id === appId
-          ? {
-              ...app,
-              checklist: [
-                ...app.checklist,
-                { id: `chk-${Date.now()}`, text: trimmed, completed: false },
-              ],
-            }
-          : app
-      ),
-    }));
+    if (!trimmed) return false;
+    try {
+      const res = await applicationsApi.addChecklistItem(appId, trimmed, effectiveToken);
+      replaceApplicationInState(res.application);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to add prep task');
+      return false;
+    }
+  };
+
+  const deleteChecklistItem = async (appId: string, itemId: string): Promise<boolean> => {
+    try {
+      const res = await applicationsApi.deleteChecklistItem(appId, itemId, effectiveToken);
+      replaceApplicationInState(res.application);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove prep task');
+      return false;
+    }
   };
 
   const scheduleInterview = (interview: Omit<Interview, 'id'>) => {
@@ -1198,6 +1242,10 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
       ...interview,
       id: `int-${Date.now()}`,
     };
+    const existingApp = state.applications.find((a) => a.id === interview.applicationId);
+    const shouldPromoteStatus =
+      existingApp && existingApp.status !== 'Interview' && existingApp.status !== 'Selected';
+
     setState((prev) => {
       const updatedApps = prev.applications.map((app) => {
         if (app.id !== interview.applicationId) return app;
@@ -1241,6 +1289,24 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         ],
       };
     });
+
+    if (shouldPromoteStatus && existingApp) {
+      void applicationsApi
+        .updateStatus(
+          existingApp.id,
+          'Interview',
+          `${interview.roundType} (${interview.format}) scheduled for ${interview.displayTime}.`,
+          effectiveToken
+        )
+        .then((res) => {
+          replaceApplicationInState(res.application);
+          void syncStatsFromServer();
+        })
+        .catch(() => {
+          // Keep optimistic local timeline if backend unavailable
+        });
+    }
+
     showToast(`Interview scheduled with ${interview.company}`);
   };
 
@@ -1583,15 +1649,20 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   const resetAllData = async () => {
     localStorage.removeItem(STORAGE_KEY);
     try {
-      const profile = await profileApi.resetProfile(effectiveToken);
+      const [profile, appsRes] = await Promise.all([
+        profileApi.resetProfile(effectiveToken),
+        applicationsApi.reset(effectiveToken),
+      ]);
       setState({
         ...DEFAULT_STATE,
+        applications: appsRes.applications,
         settings: profile.settings,
         education: profile.education,
         skillGroups: profile.skillGroups,
       });
       setAuthUser(profile.user);
       setHasPassword(profile.hasPassword);
+      void syncStatsFromServer();
     } catch {
       setState(DEFAULT_STATE);
     }
@@ -1614,9 +1685,16 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         updateApplicationStatus,
         deleteApplication,
         addApplicationNote,
+        deleteApplicationNote,
         updateApplicationNotes,
         toggleChecklistItem,
         addChecklistItem,
+        deleteChecklistItem,
+        applicationsLoading,
+        applicationsError,
+        pipelineStats,
+        refreshApplications,
+        fetchApplicationsPage,
         scheduleInterview,
         updateInterviewPrepNotes,
         updateInterviewReminderLeadTime,

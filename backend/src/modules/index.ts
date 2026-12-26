@@ -3,6 +3,7 @@ import type { ModuleRouteMount } from '../common/types.js';
 import type { AppConfig } from '../config/env.js';
 import type { DatabaseClient } from '../database/client.js';
 import { createAdminModule } from './admin/admin.routes.js';
+import { createApplicationsModule } from './applications/applications.routes.js';
 import { createUsersModule } from './users/users.routes.js';
 
 export interface RegisterModulesDeps {
@@ -20,6 +21,12 @@ export function createModuleMounts(deps: RegisterModulesDeps): ModuleRouteMount[
     ...deps,
     adminService: adminModule.service,
   });
+  const applicationsModule = createApplicationsModule({
+    logger: deps.logger,
+    dbClient: deps.dbClient,
+    adminService: adminModule.service,
+    usersService: usersModule.service,
+  });
 
   return [
     {
@@ -33,6 +40,10 @@ export function createModuleMounts(deps: RegisterModulesDeps): ModuleRouteMount[
     {
       prefix: '/profile',
       router: usersModule.profileRouter,
+    },
+    {
+      prefix: '/applications',
+      router: applicationsModule.router,
     },
   ];
 }

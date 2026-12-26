@@ -26,10 +26,21 @@ export function AddApplicationView() {
   const [jobUrl, setJobUrl] = useState(existing?.jobUrl || '');
   const [salaryRange, setSalaryRange] = useState(existing?.salaryRange || '');
   const [notes, setNotes] = useState(existing?.notes || '');
+  const [recruiterName, setRecruiterName] = useState(existing?.recruiter?.name || '');
+  const [recruiterRole, setRecruiterRole] = useState(existing?.recruiter?.role || '');
+  const [recruiterEmail, setRecruiterEmail] = useState(existing?.recruiter?.email || '');
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const savedId = saveApplication(
+    setFormError(null);
+    setSaving(true);
+
+    const hasRecruiter =
+      recruiterName.trim() || recruiterRole.trim() || recruiterEmail.trim();
+
+    const result = await saveApplication(
       {
         company: company.trim(),
         role: role.trim(),
@@ -41,11 +52,23 @@ export function AddApplicationView() {
         salaryRange: salaryRange.trim(),
         notes: notes.trim(),
         attachedResumeId: existing?.attachedResumeId,
-        recruiter: existing?.recruiter,
+        recruiter: hasRecruiter
+          ? {
+              name: recruiterName.trim(),
+              role: recruiterRole.trim(),
+              email: recruiterEmail.trim(),
+            }
+          : undefined,
       },
       editingApplicationId
     );
-    openApplicationDetails(savedId);
+
+    setSaving(false);
+    if (!result.id) {
+      setFormError(result.error || 'Could not save application.');
+      return;
+    }
+    openApplicationDetails(result.id);
   };
 
   return (
@@ -65,6 +88,15 @@ export function AddApplicationView() {
         onSubmit={handleSubmit}
         className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl p-6 md:p-8 border border-outline-variant dark:border-slate-800 shadow-sm flex flex-col gap-6"
       >
+        {formError && (
+          <div
+            role="alert"
+            className="px-4 py-3 rounded-lg bg-error-container/70 dark:bg-rose-950/60 border border-error/30 text-xs font-medium text-on-error-container dark:text-rose-200 flex items-center gap-2"
+          >
+            <span className="material-symbols-outlined text-[16px] shrink-0">error</span>
+            <span>{formError}</span>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium text-on-surface dark:text-slate-200">
@@ -182,6 +214,45 @@ export function AddApplicationView() {
           </div>
         </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+              Recruiter Name
+            </label>
+            <input
+              type="text"
+              value={recruiterName}
+              onChange={(e) => setRecruiterName(e.target.value)}
+              placeholder="e.g. Sarah Jenkins"
+              className="px-4 py-3 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-on-surface dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+              Recruiter Role
+            </label>
+            <input
+              type="text"
+              value={recruiterRole}
+              onChange={(e) => setRecruiterRole(e.target.value)}
+              placeholder="e.g. Technical Recruiter"
+              className="px-4 py-3 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-on-surface dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <label className="text-sm font-medium text-on-surface dark:text-slate-200">
+              Recruiter Email
+            </label>
+            <input
+              type="email"
+              value={recruiterEmail}
+              onChange={(e) => setRecruiterEmail(e.target.value)}
+              placeholder="e.g. sarah@company.com"
+              className="px-4 py-3 rounded-lg border border-outline-variant dark:border-slate-700 bg-surface dark:bg-slate-800 text-on-surface dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all"
+            />
+          </div>
+        </div>
+
         <div className="flex flex-col gap-2">
           <label className="text-sm font-medium text-on-surface dark:text-slate-200">
             Personal Notes
@@ -205,9 +276,10 @@ export function AddApplicationView() {
           </button>
           <button
             type="submit"
-            className="px-6 py-2.5 rounded-lg bg-primary-container text-on-primary text-sm font-medium hover:bg-primary shadow-sm transition-colors"
+            disabled={saving}
+            className="px-6 py-2.5 rounded-lg bg-primary-container text-on-primary text-sm font-medium hover:bg-primary shadow-sm transition-colors disabled:opacity-60"
           >
-            {existing ? 'Save Changes' : 'Save'}
+            {saving ? 'Saving...' : existing ? 'Save Changes' : 'Save'}
           </button>
         </div>
       </form>

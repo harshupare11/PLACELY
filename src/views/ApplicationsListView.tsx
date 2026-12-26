@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useCareer } from '../store/CareerContext';
-import { ApplicationStatus } from '../types/career';
+import type { ApplicationSortOption } from '../services/applicationsApi';
+import { Application, ApplicationStatus } from '../types/career';
 import { formatShortDate, getStatusStyle } from '../utils/formatters';
 
 interface ApplicationsListViewProps {
@@ -19,8 +20,6 @@ const FILTER_OPTIONS: (ApplicationStatus | 'All')[] = [
   'Rejected',
 ];
 
-type SortOption = 'recent' | 'company' | 'followup' | 'status';
-
 const PAGE_SIZE = 5;
 
 export function ApplicationsListView({
@@ -31,52 +30,61 @@ export function ApplicationsListView({
 }: ApplicationsListViewProps) {
   const {
     applications,
+    applicationsLoading,
+    applicationsError,
+    fetchApplicationsPage,
     openApplicationDetails,
     openEditApplication,
     openAddApplication,
     deleteApplication,
   } = useCareer();
 
-  const [sortBy, setSortBy] = useState<SortOption>('recent');
+  const [sortBy, setSortBy] = useState<ApplicationSortOption>('recent');
   const [page, setPage] = useState(1);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const filteredAndSorted = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = applications.filter((app) => {
-      const matchesStatus = statusFilter === 'All' || app.status === statusFilter;
-      const matchesQuery =
-        !q ||
-        app.company.toLowerCase().includes(q) ||
-        app.role.toLowerCase().includes(q) ||
-        app.location.toLowerCase().includes(q);
-      return matchesStatus && matchesQuery;
-    });
+  const [rows, setRows] = useState<Application[]>(applications.slice(0, PAGE_SIZE));
+  const [totalCount, setTotalCount] = useState<number>(applications.length);
+  const [totalPages, setTotalPages] = useState<number>(
+    Math.max(1, Math.ceil(applications.length / PAGE_SIZE))
+  );
+  const [pageLoading, setPageLoading] = useState<boolean>(false);
+  const [pageError, setPageError] = useState<string | null>(null);
 
-    const sorted = [...filtered];
-    sorted.sort((a, b) => {
-      switch (sortBy) {
-        case 'company':
-          return a.company.localeCompare(b.company);
-        case 'followup':
-          return (a.followUpDate || '9999-12-31').localeCompare(
-            b.followUpDate || '9999-12-31'
-          );
-        case 'status':
-          return a.status.localeCompare(b.status);
-        case 'recent':
-        default:
-          return b.appliedDate.localeCompare(a.appliedDate);
+  const loadPage = useCallback(async () => {
+    setPageLoading(true);
+    try {
+      const res = await fetchApplicationsPage({
+        status: statusFilter,
+        q: searchQuery,
+        sort: sortBy,
+        page,
+        limit: PAGE_SIZE,
+      });
+      setRows(res.applications);
+      setTotalCount(res.pagination.total);
+      setTotalPages(res.pagination.totalPages);
+      if (res.pagination.page !== page) {
+        setPage(res.pagination.page);
       }
-    });
-    return sorted;
-  }, [applications, statusFilter, searchQuery, sortBy]);
+      setPageError(null);
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Unable to load applications.');
+    } finally {
+      setPageLoading(false);
+    }
+  }, [fetchApplicationsPage, statusFilter, searchQuery, sortBy, page]);
 
-  const totalCount = filteredAndSorted.length;
-  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadPage();
+    }, searchQuery.trim() ? 180 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadPage, searchQuery, applications.length]);
+
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * PAGE_SIZE;
-  const paginatedRows = filteredAndSorted.slice(startIdx, startIdx + PAGE_SIZE);
 
   const handleFilterClick = (opt: ApplicationStatus | 'All') => {
     onStatusFilterChange(opt);
@@ -129,7 +137,10 @@ export function ApplicationsListView({
           <div className="relative w-full sm:w-52">
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => {
+                setSortBy(e.target.value as ApplicationSortOption);
+                setPage(1);
+              }}
               aria-label="Sort applications"
               className="w-full bg-surface-container-low dark:bg-slate-800 border border-outline-variant dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-on-surface dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary appearance-none pr-8"
             >
@@ -145,9 +156,29 @@ export function ApplicationsListView({
         </div>
       </div>
 
+      {(pageError || applicationsError) && (
+        <div
+          role="alert"
+          className="px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300/70 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+        >
+          <span>{pageError || applicationsError}</span>
+          <button
+            type="button"
+            onClick={() => void loadPage()}
+            className="font-semibold underline shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Applications Table Card */}
       <div className="bg-surface-container-lowest dark:bg-slate-900 rounded-xl shadow-sm border border-outline-variant dark:border-slate-800 overflow-hidden">
-        {paginatedRows.length === 0 ? (
+        {(pageLoading || applicationsLoading) && rows.length === 0 ? (
+          <div className="p-12 text-center text-sm text-on-surface-variant dark:text-slate-400">
+            Loading applications...
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-12 text-center flex flex-col items-center gap-3">
             <div className="w-12 h-12 rounded-xl bg-surface-container dark:bg-slate-800 flex items-center justify-center text-primary">
               <span className="material-symbols-outlined">work_off</span>
@@ -197,7 +228,7 @@ export function ApplicationsListView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/60 dark:divide-slate-800 text-sm">
-                  {paginatedRows.map((app) => {
+                  {rows.map((app) => {
                     const st = getStatusStyle(app.status);
                     return (
                       <tr
@@ -245,13 +276,19 @@ export function ApplicationsListView({
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  deleteApplication(app.id);
+                                disabled={deletingId === app.id}
+                                onClick={async () => {
+                                  setDeletingId(app.id);
+                                  const ok = await deleteApplication(app.id);
+                                  setDeletingId(null);
                                   setConfirmDeleteId(null);
+                                  if (ok) {
+                                    void loadPage();
+                                  }
                                 }}
-                                className="px-2.5 py-1 rounded bg-error text-on-error text-xs font-medium hover:opacity-90"
+                                className="px-2.5 py-1 rounded bg-error text-on-error text-xs font-medium hover:opacity-90 disabled:opacity-60"
                               >
-                                Delete
+                                {deletingId === app.id ? 'Deleting...' : 'Delete'}
                               </button>
                               <button
                                 type="button"

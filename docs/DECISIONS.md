@@ -37,4 +37,11 @@
   - Separated `USER_SESSION_SECRET` (`role: 'user'`) from `ADMIN_SESSION_SECRET` (`role: 'admin'`) and enforced role-based access in `users.middleware.ts` and `users.service.ts` (user tokens cannot read other users' data or admin-only routes like `GET /api/v1/users`, `GET /api/v1/profile/support-requests?scope=all`, or `PATCH /api/v1/profile/support-requests/:id`).
   - Wrapped `CareerProvider` inside `AdminAuthProvider` in `src/App.tsx` so Module 2 frontend state syncs `accountTier` and passes `adminAuth.authToken` when needed.
 
+## 8. Module 3: Job Applications Persistence, Server-Side Querying & Auth Reuse
+- **Decision:**
+  - Stored normalized `applications`, `application_notes`, `application_timeline`, and `application_checklist` tables in SQLite (`0003_applications_module.sql`) with `ON DELETE CASCADE` and user/status/follow-up indexes.
+  - Reused `createProfileAuthMiddleware` and `getProfileActor` from Module 2 so `/api/v1/applications/*` automatically inherits multi-user isolation, admin inspection (`?userId=...`), and Module 1's `requireLoginOnLaunch` gate.
+  - Implemented server-side filtering (`status`, `q`), sorting (`recent`, `company`, `followup`, `status`), pagination (`page`, `limit`), and pipeline statistics (`GET /api/v1/applications/stats`) consumed by `ApplicationsListView` and `DashboardView`.
+
+
 

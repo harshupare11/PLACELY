@@ -2,9 +2,9 @@
 
 ## Overview
 
-This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, and **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, and `/api/v1/profile/*` endpoints, and automated unit/integration tests.
+This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)**, and **Module 3 (Job Applications CRUD, Timeline, Notes, Checklists & Pipeline Analytics)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, `/api/v1/profile/*`, and `/api/v1/applications/*` endpoints, and automated unit/integration tests.
 
-Remaining business modules (applications, interviews, resumes, notifications, AI) are deferred and will be added module-by-module inside `src/modules/`.
+Remaining business modules (interviews, resumes, notifications, AI) are deferred and will be added module-by-module inside `src/modules/`.
 
 ## Technology Stack
 
@@ -29,9 +29,10 @@ backend/
     app.ts            # Importable Express app factory (no network listener)
     server.ts         # Process entry point, DB startup, server bind, graceful shutdown
     tests/
-      foundation/     # Automated tests for config, logger, database, routing, health, and errors
-      modules/admin/  # Automated unit, validation, security, and HTTP API tests for Admin module
-      modules/users/  # Automated validation, role boundary, and HTTP API tests for Users/Profile module
+      foundation/           # Automated tests for config, logger, database, routing, health, and errors
+      modules/admin/        # Automated unit, validation, security, and HTTP API tests for Admin module
+      modules/users/        # Automated validation, role boundary, and HTTP API tests for Users/Profile module
+      modules/applications/ # Automated validation, isolation, and HTTP API tests for Applications module
   .env.example        # Local development environment template
   package.json        # Package metadata, dependencies, and scripts
   tsconfig.json       # Type-checking config

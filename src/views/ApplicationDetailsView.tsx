@@ -32,9 +32,11 @@ export function ApplicationDetailsView({
     selectedApplicationId,
     updateApplicationStatus,
     addApplicationNote,
+    deleteApplicationNote,
     updateApplicationNotes,
     toggleChecklistItem,
     addChecklistItem,
+    deleteChecklistItem,
     openEditApplication,
     setActiveTab,
     showToast,
@@ -45,11 +47,14 @@ export function ApplicationDetailsView({
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [nextStatus, setNextStatus] = useState<ApplicationStatus>(app?.status || 'Applied');
   const [statusMilestoneNote, setStatusMilestoneNote] = useState('');
+  const [statusSaving, setStatusSaving] = useState(false);
 
   const [quickNote, setQuickNote] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState(app?.notes || '');
   const [newTaskText, setNewTaskText] = useState('');
+  const [taskSaving, setTaskSaving] = useState(false);
 
   if (!app) {
     return (
@@ -94,24 +99,36 @@ export function ApplicationDetailsView({
     setStatusModalOpen(true);
   };
 
-  const handleSaveStatus = (e: React.FormEvent) => {
+  const handleSaveStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateApplicationStatus(app.id, nextStatus, statusMilestoneNote);
-    setStatusModalOpen(false);
+    setStatusSaving(true);
+    const ok = await updateApplicationStatus(app.id, nextStatus, statusMilestoneNote);
+    setStatusSaving(false);
+    if (ok) {
+      setStatusModalOpen(false);
+    }
   };
 
-  const handleAddNote = (e: React.FormEvent) => {
+  const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickNote.trim()) return;
-    addApplicationNote(app.id, quickNote);
-    setQuickNote('');
+    setNoteSaving(true);
+    const ok = await addApplicationNote(app.id, quickNote);
+    setNoteSaving(false);
+    if (ok) {
+      setQuickNote('');
+    }
   };
 
-  const handleAddTask = (e: React.FormEvent) => {
+  const handleAddTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskText.trim()) return;
-    addChecklistItem(app.id, newTaskText);
-    setNewTaskText('');
+    setTaskSaving(true);
+    const ok = await addChecklistItem(app.id, newTaskText);
+    setTaskSaving(false);
+    if (ok) {
+      setNewTaskText('');
+    }
   };
 
   return (
@@ -267,10 +284,10 @@ export function ApplicationDetailsView({
               </h3>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (editingSummary) {
-                    updateApplicationNotes(app.id, summaryDraft);
-                    setEditingSummary(false);
+                    const ok = await updateApplicationNotes(app.id, summaryDraft);
+                    if (ok) setEditingSummary(false);
                   } else {
                     setSummaryDraft(app.notes);
                     setEditingSummary(true);
@@ -306,11 +323,22 @@ export function ApplicationDetailsView({
                 </p>
               ) : (
                 filteredNotes.map((n) => (
-                  <div key={n.id} className="flex items-start justify-between gap-3">
-                    <p>• {n.text}</p>
-                    <span className="text-xs text-on-surface-variant dark:text-slate-400 shrink-0 tabular-nums">
-                      {n.createdAt}
-                    </span>
+                  <div key={n.id} className="flex items-start justify-between gap-3 group">
+                    <p className="flex-1">• {n.text}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs text-on-surface-variant dark:text-slate-400 tabular-nums">
+                        {n.createdAt}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void deleteApplicationNote(app.id, n.id)}
+                        aria-label="Delete note"
+                        title="Delete note"
+                        className="p-0.5 rounded text-on-surface-variant/60 hover:text-error transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[15px]">delete</span>
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -326,9 +354,10 @@ export function ApplicationDetailsView({
               />
               <button
                 type="submit"
-                className="px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-medium hover:bg-primary-container transition-colors whitespace-nowrap"
+                disabled={noteSaving}
+                className="px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-medium hover:bg-primary-container transition-colors whitespace-nowrap disabled:opacity-60"
               >
-                Add Note
+                {noteSaving ? 'Saving...' : 'Add Note'}
               </button>
             </form>
           </div>
@@ -404,20 +433,31 @@ export function ApplicationDetailsView({
                 Preparation Checklist
               </span>
               {app.checklist.map((item) => (
-                <label
+                <div
                   key={item.id}
-                  className="flex items-center gap-2.5 text-sm text-on-surface-variant dark:text-slate-300 cursor-pointer"
+                  className="flex items-center justify-between gap-2 text-sm text-on-surface-variant dark:text-slate-300"
                 >
-                  <input
-                    type="checkbox"
-                    checked={item.completed}
-                    onChange={() => toggleChecklistItem(app.id, item.id)}
-                    className="rounded border-outline-variant dark:border-slate-600 text-primary focus:ring-primary"
-                  />
-                  <span className={item.completed ? 'line-through opacity-65' : ''}>
-                    {item.text}
-                  </span>
-                </label>
+                  <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={item.completed}
+                      onChange={() => void toggleChecklistItem(app.id, item.id)}
+                      className="rounded border-outline-variant dark:border-slate-600 text-primary focus:ring-primary"
+                    />
+                    <span className={item.completed ? 'line-through opacity-65' : ''}>
+                      {item.text}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void deleteChecklistItem(app.id, item.id)}
+                    aria-label={`Remove task ${item.text}`}
+                    title="Remove task"
+                    className="p-0.5 rounded text-on-surface-variant/60 hover:text-error shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">close</span>
+                  </button>
+                </div>
               ))}
               <form onSubmit={handleAddTask} className="flex gap-2 mt-1">
                 <input
@@ -429,9 +469,10 @@ export function ApplicationDetailsView({
                 />
                 <button
                   type="submit"
-                  className="px-3 py-1.5 bg-surface-container dark:bg-slate-800 hover:bg-surface-variant dark:hover:bg-slate-700 text-on-surface dark:text-slate-200 rounded-lg text-xs font-medium"
+                  disabled={taskSaving}
+                  className="px-3 py-1.5 bg-surface-container dark:bg-slate-800 hover:bg-surface-variant dark:hover:bg-slate-700 text-on-surface dark:text-slate-200 rounded-lg text-xs font-medium disabled:opacity-60"
                 >
-                  Add
+                  {taskSaving ? '...' : 'Add'}
                 </button>
               </form>
             </div>
@@ -558,9 +599,10 @@ export function ApplicationDetailsView({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container"
+                  disabled={statusSaving}
+                  className="px-5 py-2 rounded-lg bg-primary text-on-primary text-sm font-medium hover:bg-primary-container disabled:opacity-60"
                 >
-                  Update Status
+                  {statusSaving ? 'Updating...' : 'Update Status'}
                 </button>
               </div>
             </form>
