@@ -20,6 +20,8 @@ export function InterviewsView({
     updateInterviewPrepNotes,
     updateInterviewReminderLeadTime,
     generateInterviewPrep,
+    deleteInterview,
+    aiStatus,
     workspaceLoading,
     workspaceError,
     refreshWorkspace,
@@ -285,6 +287,25 @@ export function InterviewsView({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Remove the ${interview.roundType} round with ${interview.company}?`
+                            )
+                          ) {
+                            void deleteInterview(interview.id);
+                          }
+                        }}
+                        title="Remove interview"
+                        aria-label={`Remove interview with ${interview.company}`}
+                        className="p-2 rounded-lg border border-outline-variant dark:border-slate-700 text-on-surface-variant dark:text-slate-300 hover:bg-surface-variant dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          delete
+                        </span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => onRescheduleInterview(interview)}
                         title="Reschedule"
                         className="p-2 rounded-lg border border-outline-variant dark:border-slate-700 text-on-surface-variant dark:text-slate-300 hover:bg-surface-variant dark:hover:bg-slate-800 transition-colors"
@@ -356,13 +377,22 @@ export function InterviewsView({
                       <button
                         type="button"
                         onClick={() => void handleAiPrep(interview)}
-                        disabled={aiLoadingId === interview.id}
-                        className="text-xs font-semibold text-primary dark:text-inverse-primary hover:underline disabled:opacity-60 flex items-center gap-1"
+                        disabled={aiLoadingId === interview.id || aiStatus?.enabled === false}
+                        title={
+                          aiStatus?.enabled === false
+                            ? 'AI assistance is disabled because GEMINI_API_KEY is not configured on the backend.'
+                            : 'Generate preparation notes with Gemini'
+                        }
+                        className="text-xs font-semibold text-primary dark:text-inverse-primary hover:underline disabled:opacity-60 disabled:no-underline flex items-center gap-1"
                       >
                         <span className="material-symbols-outlined text-[14px]">
                           auto_awesome
                         </span>
-                        {aiLoadingId === interview.id ? 'Generating...' : 'AI Suggestions'}
+                        {aiLoadingId === interview.id
+                          ? 'Generating...'
+                          : aiStatus?.enabled === false
+                          ? 'AI Disabled'
+                          : 'AI Suggestions'}
                       </button>
                     </div>
                     <textarea

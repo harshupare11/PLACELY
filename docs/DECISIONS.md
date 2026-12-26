@@ -43,5 +43,17 @@
   - Reused `createProfileAuthMiddleware` and `getProfileActor` from Module 2 so `/api/v1/applications/*` automatically inherits multi-user isolation, admin inspection (`?userId=...`), and Module 1's `requireLoginOnLaunch` gate.
   - Implemented server-side filtering (`status`, `q`), sorting (`recent`, `company`, `followup`, `status`), pagination (`page`, `limit`), and pipeline statistics (`GET /api/v1/applications/stats`) consumed by `ApplicationsListView` and `DashboardView`.
 
+## 9. Module 4: Interviews, Resumes, Feed & AI Without New Infrastructure
+- **Context:** The remaining workspace features (interview scheduling/prep, resume versions, activity feed, notifications, AI assistance) previously lived only in browser localStorage or hard-coded frontend seeds.
+- **Decision:**
+  - Added a single `0004_workspace_module.sql` migration creating `interviews`, `resumes`, `activities`, and `notifications`, all keyed by `user_id` with `ON DELETE CASCADE`, plus seed rows mirroring the previous frontend starter content so existing workspaces look unchanged after migration.
+  - Kept the four features as separate modules (`interviews`, `resumes`, `feed`, `ai`) mounted at `/api/v1/{interviews,resumes,feed,ai}`, each reusing the Module 2 profile auth middleware/actor and Module 1 admin audit service — no new auth path was introduced.
+  - Introduced the `WorkspaceFeedRecorder` interface in `feed.types.ts` and injected the `FeedService` implementation into the applications/interviews/resumes services so state changes append activity/notification rows transactionally without cross-imports between feature modules.
+  - Interviews reference `applications(id)` with cascade deletes, and scheduling a round promotes the linked application to `Interview` (unless already `Interview`/`Selected`) using the existing Module 3 status-transition helper so timeline milestones stay consistent.
+  - Stored resumes as metadata rows with an optional inline `data:` URL column (validated extension + ~2.6 MB cap) and exposed `GET /resumes/:id/content` for downloads, avoiding a new file/object storage dependency in the final module.
+  - Made Gemini assistance an optional capability: `GET /ai/status` reports `enabled`/`model` from `GEMINI_API_KEY`/`GEMINI_MODEL`, `POST /ai/interview-prep` builds prompt context from an application or interview (never accepts free-form prompt text beyond a bounded `focus` field), and the endpoint degrades to `503 SERVICE_UNAVAILABLE {reason: AI_DISABLED}` instead of mocking responses.
+  - Completed the frontend persistence migration: `CareerContext` now hydrates interviews, resumes, activities, and notifications from the backend (with per-user token handling), removes all localStorage usage, exposes interview deletion and AI status, and Settings shows the AI enablement state plus server-side reset/export.
+- **Production packaging decision:** root `npm run build` now emits the Vite bundle (`dist/`) and an esbuild-bundled ESM `server.js` (node modules external); `npm start` runs `node server.js`, which serves `dist/` and reverse-proxies `/api/v1` and `/health` to the backend on port 4000.
+
 
 

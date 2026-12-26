@@ -15,6 +15,7 @@ export function SettingsView() {
     changeUserPassword,
     supportRequests,
     submitSupportRequest,
+    aiStatus,
   } = useCareer();
 
   const [name, setName] = useState(settings.name);
@@ -448,6 +449,29 @@ export function SettingsView() {
               Access FAQs, workspace storage details, and direct support.
             </p>
           </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-surface-container-low dark:bg-slate-800/60 border border-outline-variant/50 dark:border-slate-700 px-4 py-3">
+          <div className="flex items-center gap-2.5 text-sm text-on-surface-variant dark:text-slate-300">
+            <span className="material-symbols-outlined text-[18px] text-primary dark:text-inverse-primary">
+              auto_awesome
+            </span>
+            <span>
+              AI Interview Assistance{' '}
+              <span className="font-semibold text-on-surface dark:text-slate-100">
+                {aiStatus ? (aiStatus.enabled ? `enabled (${aiStatus.model})` : 'disabled') : 'status unknown'}
+              </span>
+            </span>
+          </div>
+          <span
+            className={`text-xs font-semibold px-2.5 py-1 rounded ${
+              aiStatus?.enabled
+                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            {aiStatus?.enabled ? 'Gemini ready' : 'Set GEMINI_API_KEY on the backend to enable'}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

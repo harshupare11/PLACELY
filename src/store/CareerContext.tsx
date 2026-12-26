@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { aiApi, type AiPrepPayload } from '../services/aiApi';
+import { aiApi, type AiPrepPayload, type AiStatus } from '../services/aiApi';
 import { ApiClientError } from '../services/apiClient';
 import {
   applicationsApi,
@@ -341,6 +341,8 @@ interface CareerContextValue extends CareerState {
     newTime: string,
     displayTime: string
   ) => Promise<boolean>;
+  deleteInterview: (id: string) => Promise<boolean>;
+  aiStatus: AiStatus | null;
   uploadResume: (
     fileName: string,
     fileSizeLabel: string,
@@ -421,6 +423,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   const [applicationsError, setApplicationsError] = useState<string | null>(null);
   const [workspaceLoading, setWorkspaceLoading] = useState<boolean>(true);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [pipelineStats, setPipelineStats] = useState<PipelineStats>({
     total: 0,
     statusCounts: {
@@ -532,6 +535,13 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
           notifications: notificationsRes.notifications,
         }));
         setWorkspaceError(null);
+
+        try {
+          const statusRes = await aiApi.getStatus(tokenToUse);
+          setAiStatus(statusRes.ai);
+        } catch {
+          setAiStatus(null);
+        }
       } catch (err) {
         setWorkspaceError(
           err instanceof Error ? err.message : 'Unable to load workspace data from backend.'
@@ -886,6 +896,21 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to reschedule interview');
+      return false;
+    }
+  };
+
+  const deleteInterview = async (id: string): Promise<boolean> => {
+    try {
+      const res = await interviewsApi.remove(id, effectiveToken);
+      setState((prev) => ({
+        ...prev,
+        interviews: prev.interviews.filter((item) => item.id !== res.deletedId),
+      }));
+      showToast('Interview removed');
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to remove interview');
       return false;
     }
   };
@@ -1318,6 +1343,8 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         updateInterviewPrepNotes,
         updateInterviewReminderLeadTime,
         rescheduleInterview,
+        deleteInterview,
+        aiStatus,
         uploadResume,
         setPrimaryResume,
         deleteResume,

@@ -2,9 +2,9 @@
 
 ## Overview
 
-This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)**, and **Module 3 (Job Applications CRUD, Timeline, Notes, Checklists & Pipeline Analytics)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, `/api/v1/profile/*`, and `/api/v1/applications/*` endpoints, and automated unit/integration tests.
+This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)**, **Module 3 (Job Applications CRUD, Timeline, Notes, Checklists & Pipeline Analytics)**, and **Module 4 (Interviews & Preparation, Resume Storage, Activity Feed, Notifications & Gemini AI Assistance)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, `/api/v1/profile/*`, `/api/v1/applications/*`, `/api/v1/interviews/*`, `/api/v1/resumes/*`, `/api/v1/feed/*`, and `/api/v1/ai/*` endpoints, and automated unit/integration tests.
 
-Remaining business modules (interviews, resumes, notifications, AI) are deferred and will be added module-by-module inside `src/modules/`.
+All planned business modules are implemented; the backend is feature-complete for the current product scope.
 
 ## Technology Stack
 
@@ -33,6 +33,10 @@ backend/
       modules/admin/        # Automated unit, validation, security, and HTTP API tests for Admin module
       modules/users/        # Automated validation, role boundary, and HTTP API tests for Users/Profile module
       modules/applications/ # Automated validation, isolation, and HTTP API tests for Applications module
+      modules/interviews/   # Automated validation, isolation, and HTTP API tests for Interviews module
+      modules/resumes/      # Automated HTTP API tests for Resumes module
+      modules/feed/         # Automated HTTP API tests for Activity Feed & Notifications module
+      modules/ai/           # Automated HTTP API tests for Gemini AI assistance module
   .env.example        # Local development environment template
   package.json        # Package metadata, dependencies, and scripts
   tsconfig.json       # Type-checking config
@@ -78,6 +82,8 @@ Supported environment variables:
 - `ADMIN_LOCK_WINDOW_MS`: Lockout window duration in ms (default: `900000`)
 - `USER_SESSION_SECRET`: HMAC signing key for user bearer tokens (`>=16` chars when set; separate from `ADMIN_SESSION_SECRET`)
 - `USER_SESSION_TTL_MS`: User token lifetime in ms (default: `86400000`)
+- `GEMINI_API_KEY`: Gemini API key enabling `POST /api/v1/ai/interview-prep`; when empty the module reports `AI_DISABLED` (503) and `GET /api/v1/ai/status` returns `enabled: false`
+- `GEMINI_MODEL`: Gemini model id used for prep generation (default: `gemini-2.5-flash`)
 
 ## Running Locally
 
@@ -110,7 +116,14 @@ Verify the running server:
 
 The foundation connects to SQLite using `node:sqlite` (`DatabaseSync`) with `foreign_keys = ON`, `busy_timeout = 5000`, and `journal_mode = WAL` for file-backed databases.
 
-Migration files live in `src/database/migrations/` as lexicographically ordered `.sql` files (e.g., `0001_create_users.sql`). The runner tracks applied files in `_migrations`. No business schemas are included in the foundation phase.
+Migration files live in `src/database/migrations/` as lexicographically ordered `.sql` files:
+
+- `0001_admin_module.sql` — admin accounts, governance config, audit log, revocations, lockout counters
+- `0002_user_profile_module.sql` — users, profile/preferences, education, skills, support requests
+- `0003_applications_module.sql` — applications, notes, timeline, checklist (+ starter applications)
+- `0004_workspace_module.sql` — interviews, resumes, activities, notifications (+ starter workspace content)
+
+The runner tracks applied files in `_migrations`.
 
 Database commands (from `backend/`):
 
@@ -125,32 +138,64 @@ Database commands (from `backend/`):
 
 ## Testing
 
-Foundation tests use Node's built-in test runner (`node:test`) with `tsx` and ephemeral `:memory:` or temp-directory SQLite databases:
+The full suite (foundation + Modules 1–4) uses Node's built-in test runner (`node:test`) with `tsx` and ephemeral `:memory:` or temp-directory SQLite databases:
 
-- Run all foundation tests:
+- Run all foundation and module tests (44 tests across 16 suites at last count):
   ```bash
   npm test
   ```
-- Run foundation tests in watch mode:
+- Run the same suites in watch mode:
   ```bash
   npm run test:watch
   ```
 
-## Future Modules
+Coverage includes: admin auth/rotation/lockout flows, user registration/login/role boundaries, applications CRUD + isolation, interviews scheduling/validation/isolation with application promotion, resumes upload/download/delete isolation, feed event recording per user, and AI status/disabled/validation behavior.
+
+## API Surface
+
+All modules are mounted under `${API_PREFIX}` (default `/api/v1`) via `src/modules/index.ts`:
+
+- **Admin (`/admin`)** — setup, session login/logout, governance config, audit logs, user tiers (Module 1)
+- **Users & Profile (`/users`, `/profile`)** — registration, login, password rotation, profile, education, skills, support requests (Module 2)
+- **Applications (`/applications`)** — filtered/sorted/paginated list, stats, CRUD, status transitions + timeline, notes, checklists, reset (Module 3)
+- **Interviews (`/interviews`)** — Module 4:
+  - `GET /interviews` — chronological schedule for the actor's workspace
+  - `GET /interviews/stats` — totals for upcoming interviews and pending assessments
+  - `GET /interviews/:id` — single interview round
+  - `POST /interviews` — schedule a round for an existing application (auto-promotes the application to `Interview`, records feed events, and writes a Module 1 audit entry)
+  - `PATCH /interviews/:id` — update round details, reschedule (display/countdown labels recomputed), prep notes, or reminder lead time
+  - `DELETE /interviews/:id` — remove a round
+  - `POST /interviews/reset` — reset to the starter schedule
+- **Resumes (`/resumes`)** — Module 4:
+  - `GET /resumes` — stored resume versions
+  - `POST /resumes` — register an upload (optional base64 `data:` content persisted server-side; metadata-only versions allowed)
+  - `GET /resumes/:id/content` — download stored resume content
+  - `PATCH /resumes/:id` — promote primary version or update target role
+  - `DELETE /resumes/:id` — remove a version
+  - `POST /resumes/reset` — reset to starter resume set
+- **Feed (`/feed`)** — Module 4:
+  - `GET /feed/activities` — recent workspace activity entries
+  - `GET /feed/notifications` — notification inbox
+  - `PATCH /feed/notifications/:id/read` — mark one notification read
+  - `POST /feed/notifications/read-all` — mark all read
+  - `POST /feed/activities/reset` — reset activity + notification state
+  - Cross-module writes happen automatically when applications, interviews, or resumes change.
+- **AI (`/ai`)** — Module 4:
+  - `GET /ai/status` — reports `enabled` + configured `model`
+  - `POST /ai/interview-prep` — builds prep context from an `applicationId` or `interviewId`, calls Gemini, and returns parsed notes + questions to ask
 
 ### API & Error Conventions
 
-- **API Prefix:** `/api/v1` (configured via `API_PREFIX`)
 - **Success Envelope:** `{ "success": true, "data": <payload>, "meta": { "requestId": "..." } }`
 - **Error Envelope:** `{ "success": false, "error": { "code": "<ERROR_CODE>", "message": "...", "requestId": "...", "details": ... } }`
 - **Async Handlers:** Wrap async Express handlers with `asyncHandler()` from `src/common/async-handler.ts` and throw subclasses of `AppError` from `src/common/errors.ts`.
 
 ### Module Layout & Registration
 
-Add each new feature under `src/modules/<module-name>/` using only the layers it needs (for example `routes.ts`, `controller.ts`, `service.ts`, `repository.ts`, `schema.ts`, and tests), and register its mount in `src/modules/index.ts` (alongside `admin`):
+Each feature lives under `src/modules/<module-name>/` (layers: `routes.ts`, `controller.ts`, `service.ts`, `repository.ts`, `types.ts`, `validation.ts`) and is registered in `src/modules/index.ts`:
 
 ```ts
-{ prefix: '/applications', router: applicationsRouter }
+{ prefix: '/interviews', router: interviewsModule.router }
 ```
 
-This mounts the module cleanly under `${API_PREFIX}/applications` (e.g. `/api/v1/applications`).
+This mounts the module cleanly under `${API_PREFIX}/interviews` (e.g. `/api/v1/interviews`).

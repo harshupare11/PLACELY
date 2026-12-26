@@ -15,8 +15,20 @@ export function ScheduleInterviewModal({
   defaultApplicationId,
   rescheduleTarget,
 }: ScheduleInterviewModalProps) {
-  const { applications, scheduleInterview, rescheduleInterview, generateInterviewPrep } =
+  const { applications, scheduleInterview, rescheduleInterview, generateInterviewPrep, aiStatus } =
     useCareer();
+
+  // Sensible scheduling defaults: the next calendar day at 14:00 local time.
+  const nextDayLocal = (): { date: string; time: string } => {
+    const target = new Date();
+    target.setDate(target.getDate() + 1);
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return {
+      date: `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`,
+      time: '14:00',
+    };
+  };
+  const defaultSlot = nextDayLocal();
 
   const initialApp =
     applications.find((a) => a.id === defaultApplicationId) || applications[0];
@@ -31,14 +43,12 @@ export function ScheduleInterviewModal({
     rescheduleTarget?.format || 'Video'
   );
   const [scheduledDate, setScheduledDate] = useState(
-    rescheduleTarget?.scheduledDate || '2026-12-21'
+    rescheduleTarget?.scheduledDate || defaultSlot.date
   );
   const [scheduledTime, setScheduledTime] = useState(
-    rescheduleTarget?.scheduledTime || '14:00'
+    rescheduleTarget?.scheduledTime || defaultSlot.time
   );
-  const [actionUrl, setActionUrl] = useState(
-    rescheduleTarget?.actionUrl || 'https://meet.google.com/new'
-  );
+  const [actionUrl, setActionUrl] = useState(rescheduleTarget?.actionUrl || '');
   const [interviewerInfo, setInterviewerInfo] = useState(
     rescheduleTarget?.interviewerInfo || ''
   );
@@ -255,11 +265,20 @@ export function ScheduleInterviewModal({
                   <button
                     type="button"
                     onClick={() => void handleGenerateAiPrep()}
-                    disabled={aiLoading}
-                    className="text-xs font-semibold text-primary dark:text-inverse-primary hover:underline disabled:opacity-60 flex items-center gap-1"
+                    disabled={aiLoading || aiStatus?.enabled === false}
+                    title={
+                      aiStatus?.enabled === false
+                        ? 'AI assistance is disabled because GEMINI_API_KEY is not configured on the backend.'
+                        : 'Generate preparation notes with Gemini'
+                    }
+                    className="text-xs font-semibold text-primary dark:text-inverse-primary hover:underline disabled:opacity-60 disabled:no-underline flex items-center gap-1"
                   >
                     <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
-                    {aiLoading ? 'Generating...' : 'Generate with AI'}
+                    {aiLoading
+                      ? 'Generating...'
+                      : aiStatus?.enabled === false
+                      ? 'AI Disabled'
+                      : 'Generate with AI'}
                   </button>
                 </div>
                 <textarea
