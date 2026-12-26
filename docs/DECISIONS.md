@@ -30,3 +30,11 @@
   - Returned `error.details.reason = 'INVALID_CURRENT_PASSWORD'` on wrong password during rotation so the frontend cleanly distinguishes wrong current password from an expired bearer session.
   - Added `/api/v1` reverse-proxying in `vite.config.ts` and root `server.ts` targeting `BACKEND_URL` (`http://127.0.0.1:4000`) so the frontend works seamlessly via port `3000` or direct `VITE_API_BASE_URL`.
 
+## 7. Module 2: Users, Profile, Role Boundaries & Cross-Module Governance
+- **Context:** Career Hub launches directly to the workspace by default unless Module 1's `requireLoginOnLaunch` is enabled, while also needing real user authentication, role isolation, and profile/education/skills/support persistence.
+- **Decision:**
+  - Seeded starter workspace user (`id = 1`) in `0002_user_profile_module.sql` with `password_hash = NULL` until claimed, allowing frictionless workspace loading when `requireLoginOnLaunch` is `false` while enforcing `401 LAUNCH_GATE_ENABLED` when `requireLoginOnLaunch` is `true`.
+  - Separated `USER_SESSION_SECRET` (`role: 'user'`) from `ADMIN_SESSION_SECRET` (`role: 'admin'`) and enforced role-based access in `users.middleware.ts` and `users.service.ts` (user tokens cannot read other users' data or admin-only routes like `GET /api/v1/users`, `GET /api/v1/profile/support-requests?scope=all`, or `PATCH /api/v1/profile/support-requests/:id`).
+  - Wrapped `CareerProvider` inside `AdminAuthProvider` in `src/App.tsx` so Module 2 frontend state syncs `accountTier` and passes `adminAuth.authToken` when needed.
+
+

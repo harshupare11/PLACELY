@@ -2,9 +2,9 @@
 
 ## Overview
 
-This directory contains the shared backend foundation and **Module 1 (Admin Authentication, Governance Config & Security Audit Log)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*` endpoints, and automated unit/integration tests.
+This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, and **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, and `/api/v1/profile/*` endpoints, and automated unit/integration tests.
 
-Remaining business modules (user/profile, applications, interviews, resumes, notifications, AI) are deferred and will be added module-by-module inside `src/modules/`.
+Remaining business modules (applications, interviews, resumes, notifications, AI) are deferred and will be added module-by-module inside `src/modules/`.
 
 ## Technology Stack
 
@@ -31,6 +31,7 @@ backend/
     tests/
       foundation/     # Automated tests for config, logger, database, routing, health, and errors
       modules/admin/  # Automated unit, validation, security, and HTTP API tests for Admin module
+      modules/users/  # Automated validation, role boundary, and HTTP API tests for Users/Profile module
   .env.example        # Local development environment template
   package.json        # Package metadata, dependencies, and scripts
   tsconfig.json       # Type-checking config
@@ -74,6 +75,8 @@ Supported environment variables:
 - `ADMIN_SESSION_TTL_MS`: Admin token lifetime in ms (default: `28800000`)
 - `ADMIN_MAX_LOGIN_ATTEMPTS`: Failed login attempts before temporary lockout (default: `10`)
 - `ADMIN_LOCK_WINDOW_MS`: Lockout window duration in ms (default: `900000`)
+- `USER_SESSION_SECRET`: HMAC signing key for user bearer tokens (`>=16` chars when set; separate from `ADMIN_SESSION_SECRET`)
+- `USER_SESSION_TTL_MS`: User token lifetime in ms (default: `86400000`)
 
 ## Running Locally
 
