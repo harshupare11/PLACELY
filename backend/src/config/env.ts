@@ -41,6 +41,7 @@ export interface AppConfig {
   admin: AdminRuntimeConfig;
   user: UserRuntimeConfig;
   ai: AiRuntimeConfig;
+  mongodbUri: string;
 }
 
 
@@ -247,6 +248,7 @@ export function loadConfig(
     errors.push(err instanceof Error ? err.message : 'Invalid USER_SESSION_TTL_MS');
   }
 
+  const mongodbUri = (envSource.MONGODB_URI ?? '').trim();
   const rawGeminiApiKey = (envSource.GEMINI_API_KEY ?? '').trim();
   const geminiModel = (envSource.GEMINI_MODEL ?? 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
 
@@ -264,6 +266,7 @@ export function loadConfig(
     apiPrefix,
     logLevel,
     databasePath,
+    mongodbUri,
     corsOrigins: parseCorsOrigins(envSource.CORS_ORIGIN),
     shutdownTimeoutMs,
     admin: {

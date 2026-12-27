@@ -98,8 +98,8 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Career Hub server running on http://0.0.0.0:${PORT}`);
-  });
+  console.log(`Placely server running at http://localhost:${PORT}`);
+});
 }
 
 startServer().catch((err) => {
