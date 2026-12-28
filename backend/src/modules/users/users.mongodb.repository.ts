@@ -1,6 +1,6 @@
 
 import crypto from 'node:crypto';
-import { model, models, Schema } from 'mongoose';
+import mongoose from 'mongoose';
 
 import { ConflictError, NotFoundError } from '../../common/errors.js';
 
@@ -38,7 +38,7 @@ interface UserIdCounterRecord {
   seq: number;
 }
 
-const userIdCounterSchema = new Schema<UserIdCounterRecord>(
+const userIdCounterSchema = new mongoose.Schema<UserIdCounterRecord>(
   {
     _id: { type: String, required: true },
     seq: { type: Number, required: true, default: 0 },
@@ -51,8 +51,8 @@ const userIdCounterSchema = new Schema<UserIdCounterRecord>(
 );
 
 const UserIdCounterModel =
-  models.UserIdCounter ??
-  model<UserIdCounterRecord>('UserIdCounter', userIdCounterSchema);
+  mongoose.models.UserIdCounter ??
+  mongoose.model<UserIdCounterRecord>('UserIdCounter', userIdCounterSchema);
 
 // --------------------------------------------------
 // Mapping helpers
