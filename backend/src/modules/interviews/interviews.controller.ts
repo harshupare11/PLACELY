@@ -14,21 +14,21 @@ export class InterviewsController {
   public list = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const interviews = this.service.listInterviews(actor, targetUserId);
+    const interviews = await this.service.listInterviews(actor, targetUserId);
     sendSuccess(res, { interviews }, 200);
   };
 
   public stats = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const stats = this.service.getStats(actor, targetUserId);
+    const stats = await this.service.getStats(actor, targetUserId);
     sendSuccess(res, { stats }, 200);
   };
 
   public getById = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const interview = this.service.getInterview(
+    const interview = await this.service.getInterview(
       actor,
       String(req.params.id || ''),
       targetUserId
@@ -40,7 +40,7 @@ export class InterviewsController {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
     const input = validateCreateInterviewInput(req.body);
-    const result = this.service.createInterview(actor, input, targetUserId);
+    const result = await this.service.createInterview(actor, input, targetUserId);
     sendSuccess(res, result, 201);
   };
 
@@ -48,7 +48,7 @@ export class InterviewsController {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
     const input = validateUpdateInterviewInput(req.body);
-    const interview = this.service.updateInterview(
+    const interview = await this.service.updateInterview(
       actor,
       String(req.params.id || ''),
       input,
@@ -60,7 +60,7 @@ export class InterviewsController {
   public remove = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const result = this.service.deleteInterview(
+    const result = await this.service.deleteInterview(
       actor,
       String(req.params.id || ''),
       targetUserId
@@ -71,7 +71,7 @@ export class InterviewsController {
   public reset = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const result = this.service.resetInterviews(actor, targetUserId);
+    const result = await this.service.resetInterviews(actor, targetUserId);
     sendSuccess(res, result, 200);
   };
 }

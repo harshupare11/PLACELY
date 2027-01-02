@@ -3,7 +3,7 @@ import type { Logger } from '../../common/logger.js';
 import type { AdminService } from '../admin/admin.service.js';
 import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import type { ProfileActor } from '../users/users.types.js';
-import type { ApplicationsRepository } from './applications.repository.js';
+import type { ApplicationsMongoRepository } from './applications.mongodb.repository.js';
 import type {
   ApplicationDto,
   ApplicationNoteDto,
@@ -19,12 +19,11 @@ import type {
 
 export class ApplicationsService {
   constructor(
-    private readonly repository: ApplicationsRepository,
+    private readonly repository: ApplicationsMongoRepository,
     private readonly adminService: AdminService,
     private readonly logger: Logger,
     private readonly feedRecorder?: WorkspaceFeedRecorder
   ) {}
-
 
   private resolveTargetUserId(actor: ProfileActor, requestedUserId?: number): number {
     if (actor.kind === 'admin') {
@@ -43,48 +42,51 @@ export class ApplicationsService {
     return `workspace-user-${actor.userId}`;
   }
 
-  public listApplications(
+  public async listApplications(
     actor: ProfileActor,
     query: ListApplicationsQuery,
     requestedUserId?: number
-  ): ListApplicationsResultDto {
+  ): Promise<ListApplicationsResultDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.listApplications(userId, query);
   }
 
-  public getStats(actor: ProfileActor, requestedUserId?: number): PipelineStatsDto {
+  public async getStats(
+    actor: ProfileActor,
+    requestedUserId?: number
+  ): Promise<PipelineStatsDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.getStats(userId);
   }
 
-  public getApplication(
+  public async getApplication(
     actor: ProfileActor,
     applicationId: string,
     requestedUserId?: number
-  ): ApplicationDto {
+  ): Promise<ApplicationDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.getApplicationById(userId, applicationId);
   }
 
-  public createApplication(
+  public async createApplication(
     actor: ProfileActor,
     input: CreateApplicationInput,
     requestedUserId?: number
-  ): ApplicationDto {
+  ): Promise<ApplicationDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const created = this.repository.createApplication(userId, input);
+    const created = await this.repository.createApplication(userId, input);
     this.logger.info('Application created', {
       userId,
       applicationId: created.id,
       company: created.company,
     });
-    this.feedRecorder?.recordActivity(userId, {
+    await this.feedRecorder?.recordActivity(userId, {
       type: 'applied',
       prefixText: 'Applied to ',
       highlightText: created.company,
       suffixText: ` as ${created.role}.`,
     });
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Application Created',
       `Tracked ${created.company} — ${created.role} (${created.status}).`
@@ -92,45 +94,50 @@ export class ApplicationsService {
     return created;
   }
 
-  public updateApplication(
+  public async updateApplication(
     actor: ProfileActor,
     applicationId: string,
     input: UpdateApplicationInput,
     requestedUserId?: number
-  ): ApplicationDto {
+  ): Promise<ApplicationDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.updateApplication(userId, applicationId, input);
   }
 
-  public updateStatus(
+  public async updateStatus(
     actor: ProfileActor,
     applicationId: string,
     status: ApplicationStatus,
     note?: string,
     requestedUserId?: number
-  ): ApplicationDto {
+  ): Promise<ApplicationDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const updated = this.repository.updateApplicationStatus(userId, applicationId, status, note);
+    const updated = await this.repository.updateApplicationStatus(
+      userId,
+      applicationId,
+      status,
+      note
+    );
     this.logger.info('Application status updated', {
       userId,
       applicationId,
       status,
     });
     if (status === 'Selected') {
-      this.feedRecorder?.recordActivity(userId, {
+      await this.feedRecorder?.recordActivity(userId, {
         type: 'offer',
         prefixText: 'Received job offer from ',
         highlightText: updated.company,
         suffixText: '.',
       });
-      this.feedRecorder?.recordNotification(userId, {
+      await this.feedRecorder?.recordNotification(userId, {
         title: `Offer received from ${updated.company}`,
         detail: `${updated.role} offer is ready for review.`,
         targetTab: 'application-details',
         targetAppId: updated.id,
       });
     } else {
-      this.feedRecorder?.recordActivity(userId, {
+      await this.feedRecorder?.recordActivity(userId, {
         type: 'status',
         prefixText: `Moved ${updated.company} to ${status} — `,
         highlightText: updated.role,
@@ -140,21 +147,21 @@ export class ApplicationsService {
     return updated;
   }
 
-  public deleteApplication(
+  public async deleteApplication(
     actor: ProfileActor,
     applicationId: string,
     requestedUserId?: number
-  ): { deletedId: string } {
+  ): Promise<{ deletedId: string }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const removed = this.repository.deleteApplication(userId, applicationId);
+    const removed = await this.repository.deleteApplication(userId, applicationId);
     this.logger.info('Application deleted', { userId, applicationId });
-    this.feedRecorder?.recordActivity(userId, {
+    await this.feedRecorder?.recordActivity(userId, {
       type: 'status',
       prefixText: 'Removed application for ',
       highlightText: removed.company,
       suffixText: '.',
     });
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Application Deleted',
       `Removed application for ${removed.company}.`
@@ -162,66 +169,70 @@ export class ApplicationsService {
     return { deletedId: removed.id };
   }
 
-  public addNote(
+  public async addNote(
     actor: ProfileActor,
     applicationId: string,
     text: string,
     requestedUserId?: number
-  ): { note: ApplicationNoteDto; application: ApplicationDto } {
+  ): Promise<{ note: ApplicationNoteDto; application: ApplicationDto }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.addNote(userId, applicationId, text);
   }
 
-  public deleteNote(
+  public async deleteNote(
     actor: ProfileActor,
     applicationId: string,
     noteId: string,
     requestedUserId?: number
-  ): { application: ApplicationDto } {
+  ): Promise<{ application: ApplicationDto }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const application = this.repository.deleteNote(userId, applicationId, noteId);
+    const application = await this.repository.deleteNote(userId, applicationId, noteId);
     return { application };
   }
 
-  public addChecklistItem(
+  public async addChecklistItem(
     actor: ProfileActor,
     applicationId: string,
     text: string,
     requestedUserId?: number
-  ): { item: ChecklistItemDto; application: ApplicationDto } {
+  ): Promise<{ item: ChecklistItemDto; application: ApplicationDto }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.addChecklistItem(userId, applicationId, text);
   }
 
-  public updateChecklistItem(
+  public async updateChecklistItem(
     actor: ProfileActor,
     applicationId: string,
     itemId: string,
     input: UpdateChecklistInput,
     requestedUserId?: number
-  ): { item: ChecklistItemDto; application: ApplicationDto } {
+  ): Promise<{ item: ChecklistItemDto; application: ApplicationDto }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.updateChecklistItem(userId, applicationId, itemId, input);
   }
 
-  public deleteChecklistItem(
+  public async deleteChecklistItem(
     actor: ProfileActor,
     applicationId: string,
     itemId: string,
     requestedUserId?: number
-  ): { application: ApplicationDto } {
+  ): Promise<{ application: ApplicationDto }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const application = this.repository.deleteChecklistItem(userId, applicationId, itemId);
+    const application = await this.repository.deleteChecklistItem(
+      userId,
+      applicationId,
+      itemId
+    );
     return { application };
   }
 
-  public resetApplications(
+  public async resetApplications(
     actor: ProfileActor,
     requestedUserId?: number
-  ): { applications: ApplicationDto[] } {
+  ): Promise<{ applications: ApplicationDto[] }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const applications = this.repository.resetApplications(userId);
-    this.adminService.recordSecurityEvent(
+    const applications = await this.repository.resetApplications(userId);
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Applications Reset',
       `Reset applications for user #${userId}.`

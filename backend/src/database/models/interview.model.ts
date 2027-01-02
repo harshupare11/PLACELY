@@ -75,7 +75,7 @@ const interviewSchema = new Schema<InterviewRecord>(
 
     scheduledDate: { type: String, required: true },
     scheduledTime: { type: String, required: true },
-    displayTime: { type: String, required: true, default: '' },
+    displayTime: { type: String, required: false, default: '' },
     countdownLabel: { type: String, required: true, default: 'Upcoming' },
 
     actionType: {
@@ -84,7 +84,7 @@ const interviewSchema = new Schema<InterviewRecord>(
       enum: ['join', 'directions', 'portal'],
     },
 
-    actionUrl: { type: String, required: true, default: '' },
+    actionUrl: { type: String, required: false, default: '' },
 
     reminderLeadTime: {
       type: String,
@@ -98,8 +98,8 @@ const interviewSchema = new Schema<InterviewRecord>(
       default: '2 hours before',
     },
 
-    interviewerInfo: { type: String, required: true, default: '' },
-    prepNotes: { type: String, required: true, default: '' },
+    interviewerInfo: { type: String, required: false, default: '' },
+    prepNotes: { type: String, required: false, default: '' },
     reminderEnabled: { type: Boolean, required: true, default: true },
 
     createdAt: { type: String, required: true },

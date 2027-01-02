@@ -10,14 +10,14 @@ export class FeedController {
   public listActivities = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const activities = this.service.listActivities(actor, targetUserId);
+    const activities = await this.service.listActivities(actor, targetUserId);
     sendSuccess(res, { activities }, 200);
   };
 
   public listNotifications = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const notifications = this.service.listNotifications(actor, targetUserId);
+    const notifications = await this.service.listNotifications(actor, targetUserId);
     sendSuccess(res, { notifications }, 200);
   };
 
@@ -25,7 +25,7 @@ export class FeedController {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
     const notificationId = String(req.params.id || '');
-    const notifications = this.service.markNotificationRead(
+    const notifications = await this.service.markNotificationRead(
       actor,
       notificationId,
       targetUserId
@@ -36,15 +36,14 @@ export class FeedController {
   public markAllNotificationsRead = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const notifications = this.service.markAllNotificationsRead(actor, targetUserId);
+    const notifications = await this.service.markAllNotificationsRead(actor, targetUserId);
     sendSuccess(res, { notifications }, 200);
   };
 
   public resetFeed = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const result = this.service.resetWorkspaceFeed(actor, targetUserId);
+    const result = await this.service.resetWorkspaceFeed(actor, targetUserId);
     sendSuccess(res, result, 200);
   };
 }
-

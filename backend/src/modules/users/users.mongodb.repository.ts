@@ -164,7 +164,7 @@ export class UsersMongoRepository {
     const counter = await UserIdCounterModel.findOneAndUpdate(
       { _id: 'users' },
       { $inc: { seq: 1 } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     ).lean<UserIdCounterRecord | null>();
 
     if (!counter) {
@@ -669,7 +669,7 @@ export class UsersMongoRepository {
         },
       },
       {
-        new: true,
+        returnDocument: 'after',
         runValidators: true,
       }
     ).lean();
@@ -778,7 +778,8 @@ export class UsersMongoRepository {
       ],
       {
         upsert: true,
-        new: true,
+        updatePipeline: true,
+        returnDocument: 'after',
       }
     );
   }

@@ -29,7 +29,7 @@ describe('loadConfig', () => {
         API_PREFIX: '/api/v2/',
         LOG_LEVEL: 'warn',
         DATABASE_PATH: ':memory:',
-        CORS_ORIGIN: 'https://app.example.com, https://admin.example.com',
+        CORS_ORIGIN: 'https://app.example.com/, https://admin.example.com',
         SHUTDOWN_TIMEOUT_MS: '5000',
       },
       { loadDotEnv: false }
@@ -65,6 +65,7 @@ describe('loadConfig', () => {
             API_PREFIX: 'api/v1',
             LOG_LEVEL: 'verbose',
             DATABASE_PATH: '   ',
+            MONGODB_URI: 'http://not-mongo',
             SHUTDOWN_TIMEOUT_MS: '-1',
           },
           { loadDotEnv: false }
@@ -76,6 +77,7 @@ describe('loadConfig', () => {
         assert.match(err.message, /API_PREFIX/);
         assert.match(err.message, /LOG_LEVEL/);
         assert.match(err.message, /DATABASE_PATH/);
+        assert.match(err.message, /MONGODB_URI/);
         assert.match(err.message, /SHUTDOWN_TIMEOUT_MS/);
         return true;
       }

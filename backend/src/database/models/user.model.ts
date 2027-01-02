@@ -62,7 +62,7 @@ const educationSchema = new Schema<EducationRecord>(
     degree: { type: String, required: true },
     institution: { type: String, required: true },
     period: { type: String, required: true, default: 'Present' },
-    details: { type: String, required: true, default: '' },
+    details: { type: String, required: false, default: '' },
     createdAt: { type: String, required: true },
     updatedAt: { type: String, required: true },
   },
@@ -96,8 +96,8 @@ const skillGroupSchema = new Schema<SkillGroupRecord>(
 const userProfileSchema = new Schema<UserProfileRecord>(
   {
     name: { type: String, required: true },
-    headline: { type: String, required: true, default: '' },
-    location: { type: String, required: true, default: '' },
+    headline: { type: String, default: '' },
+    location: { type: String, default: '' },
     inAppReminders: { type: Boolean, required: true, default: true },
     emailAlerts: { type: Boolean, required: true, default: true },
     defaultLeadTime: {

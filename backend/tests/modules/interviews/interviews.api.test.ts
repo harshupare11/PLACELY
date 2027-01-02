@@ -1,56 +1,38 @@
 import assert from 'node:assert/strict';
-import type http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, it } from 'node:test';
-import { createApp } from '../../../src/app.js';
-import { createLogger } from '../../../src/common/logger.js';
-import { loadConfig } from '../../../src/config/env.js';
-import { createDatabaseClient } from '../../../src/database/client.js';
-import { runMigrations } from '../../../src/database/migrator.js';
+import { after, afterEach, describe, it } from 'node:test';
+import {
+  disconnectMongoTestConnection,
+  ensureMongoTestConnection,
+  startMongoTestApp,
+  type MongoTestServer,
+} from '../../helpers/mongo-test-harness.js';
 
-interface TestServer {
-  apiUrl: string;
-  close: () => Promise<void>;
+const activeServers: MongoTestServer[] = [];
+
+async function startServer(): Promise<MongoTestServer> {
+  const srv = await startMongoTestApp();
+  activeServers.push(srv);
+  return srv;
 }
 
-const activeServers: TestServer[] = [];
-
-async function startServer(): Promise<TestServer> {
-  const config = loadConfig(
-    {
-      NODE_ENV: 'test',
-      LOG_LEVEL: 'silent',
-      DATABASE_PATH: ':memory:',
-      API_PREFIX: '/api/v1',
-      ADMIN_SESSION_SECRET: 'admin-test-secret-0123456789abcdef',
-      USER_SESSION_SECRET: 'user-test-secret-fedcba9876543210',
-    },
-    { loadDotEnv: false }
-  );
-
-  const logger = createLogger({ level: config.logLevel });
-  const dbClient = createDatabaseClient(config.databasePath);
-  const db = dbClient.connect();
-  runMigrations(db);
-
-  const app = createApp({ config, logger, dbClient });
-  const server = await new Promise<http.Server>((resolve) => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+async function disableLaunchGate(apiUrl: string): Promise<void> {
+  const setupRes = await fetch(`${apiUrl}/admin/setup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'gate@placely.dev', password: 'GatePassword1!' }),
   });
-  const address = server.address() as AddressInfo;
+  assert.equal(setupRes.status, 201);
+  const token = ((await setupRes.json()) as { data: { token: string } }).data.token;
 
-  const instance: TestServer = {
-    apiUrl: `http://127.0.0.1:${address.port}/api/v1`,
-    close: async () => {
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
-      dbClient.close();
+  const patchRes = await fetch(`${apiUrl}/admin/config`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
     },
-  };
-
-  activeServers.push(instance);
-  return instance;
+    body: JSON.stringify({ requireLoginOnLaunch: false }),
+  });
+  assert.equal(patchRes.status, 200);
 }
 
 afterEach(async () => {
@@ -60,9 +42,20 @@ afterEach(async () => {
   }
 });
 
+after(async () => {
+  await disconnectMongoTestConnection();
+});
+
 describe('interviews module HTTP API + cross-module integration', () => {
-  it('schedules, updates, deletes, and resets interviews while promoting applications', async () => {
+  it('schedules, updates, deletes, and resets interviews while promoting applications', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startServer();
+    await disableLaunchGate(srv.apiUrl);
 
     const listRes = await fetch(`${srv.apiUrl}/interviews`);
     assert.equal(listRes.status, 200);
@@ -179,7 +172,13 @@ describe('interviews module HTTP API + cross-module integration', () => {
     assert.equal(resetJson.data.interviews.length, 5);
   });
 
-  it('enforces multi-user isolation and admin inspection for interviews', async () => {
+  it('enforces multi-user isolation and admin inspection for interviews', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startServer();
 
     const adminSetupRes = await fetch(`${srv.apiUrl}/admin/setup`, {
@@ -187,6 +186,7 @@ describe('interviews module HTTP API + cross-module integration', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: 'admin@placely.dev', password: 'AdminPassword1!' }),
     });
+    assert.equal(adminSetupRes.status, 201);
     const adminToken = ((await adminSetupRes.json()) as { data: { token: string } }).data.token;
 
     const userRegRes = await fetch(`${srv.apiUrl}/users/register`, {
@@ -198,6 +198,7 @@ describe('interviews module HTTP API + cross-module integration', () => {
         password: 'TwoPassword1!',
       }),
     });
+    assert.equal(userRegRes.status, 201);
     const userToken = ((await userRegRes.json()) as { data: { token: string } }).data.token;
 
     const userListRes = await fetch(`${srv.apiUrl}/interviews`, {
@@ -251,6 +252,86 @@ describe('interviews module HTTP API + cross-module integration', () => {
       data: { interviews: unknown[] };
     };
     assert.equal(adminInspectJson.data.interviews.length, 5);
+  });
+
+  it('accepts omitted and empty optional text fields (prepNotes, interviewerInfo, actionUrl)', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
+    const srv = await startServer();
+
+    // Move app-2 to Rejected first to mirror the cross-module feed workflow.
+    const rejectRes = await fetch(`${srv.apiUrl}/applications/app-2/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Rejected' }),
+    });
+    assert.equal(rejectRes.status, 200);
+
+    // Regression: Mongoose `required: true` with `default: ''` previously rejected `prepNotes: ''` with 500.
+    const createRes = await fetch(`${srv.apiUrl}/interviews`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        applicationId: 'app-2',
+        roundType: 'HR / Culture',
+        format: 'Video',
+        scheduledDate: '2026-12-29',
+        scheduledTime: '11:00',
+        prepNotes: '',
+        interviewerInfo: '',
+        actionUrl: '',
+      }),
+    });
+    assert.equal(createRes.status, 201);
+    const createJson = (await createRes.json()) as {
+      data: {
+        interview: { id: string; prepNotes: string; actionUrl: string; interviewerInfo: string };
+        application: { id: string; status: string };
+      };
+    };
+    assert.equal(createJson.data.interview.prepNotes, '');
+    assert.equal(createJson.data.application.id, 'app-2');
+    assert.equal(createJson.data.application.status, 'Interview');
+
+    // Clearing prepNotes and actionUrl on update must also succeed.
+    const patchRes = await fetch(`${srv.apiUrl}/interviews/${createJson.data.interview.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prepNotes: '', interviewerInfo: '', actionUrl: '' }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patchJson = (await patchRes.json()) as {
+      data: { interview: { prepNotes: string; interviewerInfo: string; actionUrl: string } };
+    };
+    assert.equal(patchJson.data.interview.prepNotes, '');
+    assert.equal(patchJson.data.interview.interviewerInfo, '');
+    assert.equal(patchJson.data.interview.actionUrl, '');
+
+    // Confirm feed activity and notification were written.
+    const [activitiesRes, notificationsRes] = await Promise.all([
+      fetch(`${srv.apiUrl}/feed/activities`),
+      fetch(`${srv.apiUrl}/feed/notifications`),
+    ]);
+    assert.equal(activitiesRes.status, 200);
+    assert.equal(notificationsRes.status, 200);
+    const activitiesJson = (await activitiesRes.json()) as {
+      data: { activities: Array<{ type: string; highlightText: string }> };
+    };
+    const notificationsJson = (await notificationsRes.json()) as {
+      data: { notifications: Array<{ title: string }> };
+    };
+    assert.ok(
+      activitiesJson.data.activities.some(
+        (a) => a.type === 'interview' && a.highlightText === 'Stripe'
+      )
+    );
+    assert.ok(
+      notificationsJson.data.notifications.some((n) => n.title === 'Scheduled: Stripe')
+    );
   });
 });
 

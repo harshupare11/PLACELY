@@ -1,7 +1,7 @@
 import { ForbiddenError } from '../../common/errors.js';
 import type { Logger } from '../../common/logger.js';
 import type { AdminService } from '../admin/admin.service.js';
-import type { ApplicationsRepository } from '../applications/applications.repository.js';
+import type { ApplicationsMongoRepository } from '../applications/applications.mongodb.repository.js';
 import type { ProfileActor } from '../users/users.types.js';
 import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import type {
@@ -11,7 +11,10 @@ import type {
   InterviewStatsDto,
   UpdateInterviewInput,
 } from './interviews.types.js';
-import type { InterviewsRepository, InterviewUpsertRecord } from './interviews.repository.js';
+import type {
+  InterviewsMongoRepository,
+  InterviewUpsertRecord,
+} from './interviews.mongodb.repository.js';
 
 function formatDisplayTime(isoDate: string, isoTime: string): string {
   const parsed = new Date(`${isoDate}T${isoTime || '09:00'}:00Z`);
@@ -57,8 +60,8 @@ function deriveActionType(format: InterviewUpsertRecord['format']): InterviewAct
 
 export class InterviewsService {
   constructor(
-    private readonly repository: InterviewsRepository,
-    private readonly applicationsRepository: ApplicationsRepository,
+    private readonly repository: InterviewsMongoRepository,
+    private readonly applicationsRepository: ApplicationsMongoRepository,
     private readonly feedRecorder: WorkspaceFeedRecorder,
     private readonly adminService: AdminService,
     private readonly logger: Logger
@@ -81,23 +84,29 @@ export class InterviewsService {
     return `workspace-user-${actor.userId}`;
   }
 
-  public listInterviews(actor: ProfileActor, requestedUserId?: number): InterviewDto[] {
+  public async listInterviews(
+    actor: ProfileActor,
+    requestedUserId?: number
+  ): Promise<InterviewDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.listInterviews(userId);
   }
 
-  public getInterview(
+  public async getInterview(
     actor: ProfileActor,
     interviewId: string,
     requestedUserId?: number
-  ): InterviewDto {
+  ): Promise<InterviewDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.getInterviewById(userId, interviewId);
   }
 
-  public getStats(actor: ProfileActor, requestedUserId?: number): InterviewStatsDto {
+  public async getStats(
+    actor: ProfileActor,
+    requestedUserId?: number
+  ): Promise<InterviewStatsDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const interviews = this.repository.listInterviews(userId);
+    const interviews = await this.repository.listInterviews(userId);
     return {
       total: interviews.length,
       upcomingCount: interviews.length,
@@ -107,13 +116,16 @@ export class InterviewsService {
     };
   }
 
-  public createInterview(
+  public async createInterview(
     actor: ProfileActor,
     input: CreateInterviewInput,
     requestedUserId?: number
-  ): { interview: InterviewDto; application: ReturnType<ApplicationsRepository['getApplicationById']> } {
+  ): Promise<{
+    interview: InterviewDto;
+    application: Awaited<ReturnType<ApplicationsMongoRepository['getApplicationById']>>;
+  }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const application = this.applicationsRepository.getApplicationById(
+    const application = await this.applicationsRepository.getApplicationById(
       userId,
       input.applicationId
     );
@@ -139,11 +151,11 @@ export class InterviewsService {
       reminderEnabled: input.reminderEnabled ?? true,
     };
 
-    const interview = this.repository.createInterview(userId, record);
+    const interview = await this.repository.createInterview(userId, record);
 
     let updatedApplication = application;
     if (application.status !== 'Interview' && application.status !== 'Selected') {
-      updatedApplication = this.applicationsRepository.updateApplicationStatus(
+      updatedApplication = await this.applicationsRepository.updateApplicationStatus(
         userId,
         application.id,
         'Interview',
@@ -151,18 +163,18 @@ export class InterviewsService {
       );
     }
 
-    this.feedRecorder.recordActivity(userId, {
+    await this.feedRecorder.recordActivity(userId, {
       type: 'interview',
       prefixText: 'Scheduled interview for ',
       highlightText: application.company,
       suffixText: '.',
     });
-    this.feedRecorder.recordNotification(userId, {
+    await this.feedRecorder.recordNotification(userId, {
       title: `Scheduled: ${application.company}`,
       detail: `${application.role} — ${interview.displayTime}`,
       targetTab: 'interviews',
     });
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Interview Scheduled',
       `${input.roundType} (${input.format}) scheduled for ${application.company} on ${interview.scheduledDate}.`
@@ -176,14 +188,14 @@ export class InterviewsService {
     return { interview, application: updatedApplication };
   }
 
-  public updateInterview(
+  public async updateInterview(
     actor: ProfileActor,
     interviewId: string,
     input: UpdateInterviewInput,
     requestedUserId?: number
-  ): InterviewDto {
+  ): Promise<InterviewDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const existing = this.repository.getInterviewById(userId, interviewId);
+    const existing = await this.repository.getInterviewById(userId, interviewId);
 
     const nextDate = input.scheduledDate ?? existing.scheduledDate;
     const nextTime = input.scheduledTime ?? existing.scheduledTime;
@@ -214,19 +226,19 @@ export class InterviewsService {
       reminderEnabled: input.reminderEnabled ?? existing.reminderEnabled,
     };
 
-    const updated = this.repository.updateInterview(userId, interviewId, record);
+    const updated = await this.repository.updateInterview(userId, interviewId, record);
     this.logger.info('Interview updated', { userId, interviewId });
     return updated;
   }
 
-  public deleteInterview(
+  public async deleteInterview(
     actor: ProfileActor,
     interviewId: string,
     requestedUserId?: number
-  ): { deletedId: string } {
+  ): Promise<{ deletedId: string }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const removed = this.repository.deleteInterview(userId, interviewId);
-    this.adminService.recordSecurityEvent(
+    const removed = await this.repository.deleteInterview(userId, interviewId);
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Interview Deleted',
       `Removed interview round for user #${userId}.`
@@ -235,18 +247,18 @@ export class InterviewsService {
     return { deletedId: removed.id };
   }
 
-  public resetInterviews(
+  public async resetInterviews(
     actor: ProfileActor,
     requestedUserId?: number
-  ): { interviews: InterviewDto[] } {
+  ): Promise<{ interviews: InterviewDto[] }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    this.repository.resetInterviews(userId);
-    this.adminService.recordSecurityEvent(
+    await this.repository.resetInterviews(userId);
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Interviews Reset',
       `Reset interview schedule for user #${userId}.`
     );
-    return { interviews: this.repository.listInterviews(userId) };
+    return { interviews: await this.repository.listInterviews(userId) };
   }
 }
 

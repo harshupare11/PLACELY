@@ -2,16 +2,16 @@
 
 ## Overview
 
-This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)**, **Module 3 (Job Applications CRUD, Timeline, Notes, Checklists & Pipeline Analytics)**, and **Module 4 (Interviews & Preparation, Resume Storage, Activity Feed, Notifications & Gemini AI Assistance)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a SQLite database client with SQL migration management, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, `/api/v1/profile/*`, `/api/v1/applications/*`, `/api/v1/interviews/*`, `/api/v1/resumes/*`, `/api/v1/feed/*`, and `/api/v1/ai/*` endpoints, and automated unit/integration tests.
+This directory contains the shared backend foundation, **Module 1 (Admin Authentication, Governance Config & Security Audit Log)**, **Module 2 (User Accounts, Profile, Preferences, Education, Core Skills & Support Requests)**, **Module 3 (Job Applications CRUD, Timeline, Notes, Checklists & Pipeline Analytics)**, and **Module 4 (Interviews & Preparation, Resume Storage, Activity Feed, Notifications & Gemini AI Assistance)** for Placely (Career Hub). It provides runtime configuration validation, structured logging, centralized error handling, a MongoDB/Mongoose database client, a modular Express router, health/readiness endpoints, `/api/v1/admin/*`, `/api/v1/users/*`, `/api/v1/profile/*`, `/api/v1/applications/*`, `/api/v1/interviews/*`, `/api/v1/resumes/*`, `/api/v1/feed/*`, and `/api/v1/ai/*` endpoints, and automated unit/integration tests.
 
-All planned business modules are implemented; the backend is feature-complete for the current product scope.
+All planned business modules are implemented and migrated to MongoDB.
 
 ## Technology Stack
 
-- **Runtime:** Node.js (`v26.15.0`, ESM `"type": "module"`, requires `>=22.5.0` for `node:sqlite`)
+- **Runtime:** Node.js (`v26.15.0`, ESM `"type": "module"`)
 - **Language:** TypeScript (`7.0.2`, `NodeNext` module resolution, strict mode)
 - **Web Framework:** Express (`4.21.2`)
-- **Database:** SQLite via built-in `node:sqlite` (`DatabaseSync`) + sequential `.sql` migrator (`_migrations` table)
+- **Database:** MongoDB via Mongoose (`^9.13.6`) in `src/database/mongodb.ts` & `src/database/models/` (with legacy SQLite `node:sqlite` snapshot preserved read-only for migration tooling)
 - **Configuration:** `dotenv` (`17.2.3`) with centralized schema validation in `src/config/env.ts`
 - **Dev Runner & Testing:** `tsx` (`4.21.0+`) + Node built-in test runner (`node:test` + `node:assert/strict`)
 
@@ -72,7 +72,9 @@ Supported environment variables:
 - `PORT`: HTTP port `1-65535` (default: `4000`, avoiding collision with root `server.ts`/Vite on `3000`)
 - `API_PREFIX`: Base API prefix starting with `/` (default: `/api/v1`)
 - `LOG_LEVEL`: `debug` | `info` | `warn` | `error` | `silent` (default: `info`, or `silent` when `NODE_ENV=test`)
-- `DATABASE_PATH`: SQLite file path or `:memory:` (default: `./data/placely.db`)
+- `MONGODB_URI`: Primary MongoDB connection string (`mongodb://...` or `mongodb+srv://...`, required when starting the server)
+- `MONGODB_TEST_URI`: Isolated MongoDB connection string used by HTTP integration tests (`tests/helpers/mongo-test-harness.ts`)
+- `DATABASE_PATH`: Legacy SQLite snapshot file path used by offline migration/parity scripts (default: `./data/placely.db`)
 - `CORS_ORIGIN`: Comma-separated allowed origins or `*` (default: `http://localhost:3000`)
 - `SHUTDOWN_TIMEOUT_MS`: Graceful shutdown timeout in ms (default: `10000`)
 - `ADMIN_PASSCODE`: Optional server-side admin passcode (when set, disables first-run claim & password rotation)
@@ -110,37 +112,33 @@ From `backend/`:
 Verify the running server:
 
 - `GET /health` -> `200 OK`
-- `GET /api/v1/health` -> `200 OK` (returns `503 Service Unavailable` if SQLite readiness fails)
+- `GET /api/v1/health` -> `200 OK` (returns `503 Service Unavailable` if MongoDB ping/readiness fails)
 
-## Database
+## Database & SQLite-to-MongoDB Migration
 
-The foundation connects to SQLite using `node:sqlite` (`DatabaseSync`) with `foreign_keys = ON`, `busy_timeout = 5000`, and `journal_mode = WAL` for file-backed databases.
+The backend connects at runtime to MongoDB using Mongoose (`src/database/mongodb.ts`) and 14 domain schemas in `src/database/models/` (plus `sequence_counters` managed in `src/modules/users/users.mongodb.repository.ts`).
 
-Migration files live in `src/database/migrations/` as lexicographically ordered `.sql` files:
+SQLite-to-MongoDB migration and validation tooling (run from `backend/`):
 
-- `0001_admin_module.sql` — admin accounts, governance config, audit log, revocations, lockout counters
-- `0002_user_profile_module.sql` — users, profile/preferences, education, skills, support requests
-- `0003_applications_module.sql` — applications, notes, timeline, checklist (+ starter applications)
-- `0004_workspace_module.sql` — interviews, resumes, activities, notifications (+ starter workspace content)
-
-The runner tracks applied files in `_migrations`.
-
-Database commands (from `backend/`):
-
-- Apply pending migrations:
-  ```bash
-  npm run db:migrate
-  ```
-- Inspect applied and pending migrations:
-  ```bash
-  npm run db:status
-  ```
+```bash
+node migration-preflight.mjs --source-only    # Verify local SQLite integrity & row counts offline
+node migrate-sqlite-to-mongodb.mjs --dry-run --local
+node migration-preflight.mjs                  # Verify SQLite + reachable MongoDB destination
+node migrate-sqlite-to-mongodb.mjs --dry-run  # Validate mapping against reachable MongoDB
+node migrate-sqlite-to-mongodb.mjs --apply    # Idempotent batched $setOnInsert import + index build
+node migrate-sqlite-to-mongodb.mjs --verify   # Verify imported IDs & counts
+node validate-mongodb-migration.mjs           # Phase 6 full parity & business-stat check
+```
 
 ## Testing
 
-The full suite (foundation + Modules 1–4) uses Node's built-in test runner (`node:test`) with `tsx` and ephemeral `:memory:` or temp-directory SQLite databases:
+The full suite (foundation + Modules 1–4) uses Node's built-in test runner (`node:test`) with `tsx`:
 
-- Run all foundation and module tests (44 tests across 16 suites at last count):
+- Run all foundation and module tests sequentially against the isolated `placely_test` database (48 tests across 17 suites — verified passing with `0` failures and `0` skipped against live Atlas `placely_test`):
+  ```bash
+  node --import tsx --test --test-concurrency=1 tests/foundation/*.test.ts tests/modules/admin/*.test.ts tests/modules/users/*.test.ts tests/modules/applications/*.test.ts tests/modules/interviews/*.test.ts tests/modules/resumes/*.test.ts tests/modules/feed/*.test.ts tests/modules/ai/*.test.ts
+  ```
+- Run via npm script (note: pass `--test-concurrency=1` when connected to a shared `placely_test` database so suites do not race):
   ```bash
   npm test
   ```
@@ -155,7 +153,7 @@ Coverage includes: admin auth/rotation/lockout flows, user registration/login/ro
 
 All modules are mounted under `${API_PREFIX}` (default `/api/v1`) via `src/modules/index.ts`:
 
-- **Admin (`/admin`)** — setup, session login/logout, governance config, audit logs, user tiers (Module 1)
+- **Admin (`/admin`)** — setup, session login/logout (HttpOnly cookie `placely_admin_session` + CSRF header `X-Placely-CSAF: 1` for cookie-authenticated mutations; Bearer tokens also supported), governance config, audit logs, user tiers (Module 1)
 - **Users & Profile (`/users`, `/profile`)** — registration, login, password rotation, profile, education, skills, support requests (Module 2)
 - **Applications (`/applications`)** — filtered/sorted/paginated list, stats, CRUD, status transitions + timeline, notes, checklists, reset (Module 3)
 - **Interviews (`/interviews`)** — Module 4:

@@ -1,12 +1,29 @@
 import 'dotenv/config';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import express from 'express';
 import type { Request, Response } from 'express';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 const BACKEND_URL = new URL(process.env.BACKEND_URL || 'http://127.0.0.1:4000');
+
+function createUpstreamRequest(
+  options: http.RequestOptions,
+  callback: (res: http.IncomingMessage) => void
+): http.ClientRequest {
+  return BACKEND_URL.protocol === 'https:'
+    ? https.request(options, callback)
+    : http.request(options, callback);
+}
+
+function getUpstreamPort(): number {
+  if (BACKEND_URL.port) {
+    return Number(BACKEND_URL.port);
+  }
+  return BACKEND_URL.protocol === 'https:' ? 443 : 80;
+}
 
 async function startServer() {
   const app = express();
@@ -20,13 +37,14 @@ async function startServer() {
       ...req.headers,
       host: BACKEND_URL.host,
       'x-forwarded-for': req.ip || req.socket.remoteAddress || '',
+      'x-forwarded-proto': String(req.headers['x-forwarded-proto'] || req.protocol),
     };
 
-    const proxyReq = http.request(
+    const proxyReq = createUpstreamRequest(
       {
         protocol: BACKEND_URL.protocol,
         hostname: BACKEND_URL.hostname,
-        port: BACKEND_URL.port || 80,
+        port: getUpstreamPort(),
         method: req.method,
         path: req.originalUrl,
         headers: proxyHeaders,
@@ -59,11 +77,11 @@ async function startServer() {
       ...req.headers,
       host: BACKEND_URL.host,
     };
-    const proxyReq = http.request(
+    const proxyReq = createUpstreamRequest(
       {
         protocol: BACKEND_URL.protocol,
         hostname: BACKEND_URL.hostname,
-        port: BACKEND_URL.port || 80,
+        port: getUpstreamPort(),
         method: 'GET',
         path: '/health',
         headers: proxyHeaders,
@@ -92,14 +110,14 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('/{*splat}', (_req: Request, res: Response) => {
+    app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Placely server running at http://localhost:${PORT}`);
-});
+    console.log(`Placely server running at http://localhost:${PORT}`);
+  });
 }
 
 startServer().catch((err) => {

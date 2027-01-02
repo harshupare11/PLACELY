@@ -37,7 +37,7 @@ const resumeSchema = new Schema<ResumeRecord>(
 
     fileSizeLabel: {
       type: String,
-      required: true,
+      required: false,
       default: '',
     },
 

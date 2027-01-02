@@ -1,58 +1,33 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import type http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, it } from 'node:test';
-import { createApp } from '../../../src/app.js';
-import { createLogger } from '../../../src/common/logger.js';
-import { loadConfig } from '../../../src/config/env.js';
-import { createDatabaseClient } from '../../../src/database/client.js';
-import { runMigrations } from '../../../src/database/migrator.js';
+import { after, afterEach, describe, it } from 'node:test';
+import {
+  AdminAccountModel,
+  type AdminAccountMongoRecord,
+} from '../../../src/database/models/admin-account.model.js';
+import {
+  disconnectMongoTestConnection,
+  ensureMongoTestConnection,
+  startMongoTestApp,
+} from '../../helpers/mongo-test-harness.js';
 
 interface AdminTestServer {
   baseUrl: string;
-  dbClient: ReturnType<typeof createDatabaseClient>;
   close: () => Promise<void>;
 }
 
 const activeServers: AdminTestServer[] = [];
-const tempDirs: string[] = [];
 
-async function startAdminServer(overrides: Record<string, string> = {}): Promise<AdminTestServer> {
-  const config = loadConfig(
-    {
-      NODE_ENV: 'test',
-      LOG_LEVEL: 'silent',
-      DATABASE_PATH: ':memory:',
-      API_PREFIX: '/api/v1',
-      ADMIN_SESSION_SECRET: 'test-session-secret-0123456789abcdef',
-      ...overrides,
-    },
-    { loadDotEnv: false }
-  );
-
-  const logger = createLogger({ level: config.logLevel });
-  const dbClient = createDatabaseClient(config.databasePath);
-  const db = dbClient.connect();
-  runMigrations(db);
-
-  const app = createApp({ config, logger, dbClient });
-  const server = await new Promise<http.Server>((resolve) => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+async function startAdminServer(
+  overrides: Record<string, string> = {},
+  options: { resetCollections?: boolean; launchGate?: boolean } = {}
+): Promise<AdminTestServer> {
+  const srv = await startMongoTestApp(overrides, {
+    launchGate: true,
+    ...options,
   });
-  const address = server.address() as AddressInfo;
-
   const instance: AdminTestServer = {
-    baseUrl: `http://127.0.0.1:${address.port}/api/v1/admin`,
-    dbClient,
-    close: async () => {
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
-      dbClient.close();
-    },
+    baseUrl: `${srv.apiUrl}/admin`,
+    close: srv.close,
   };
 
   activeServers.push(instance);
@@ -64,19 +39,21 @@ afterEach(async () => {
     const server = activeServers.pop()!;
     await server.close();
   }
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop()!;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+});
+
+after(async () => {
+  await disconnectMongoTestConnection();
 });
 
 describe('admin module HTTP API', () => {
-  it('supports full setup, session, config update, password rotation, audit logs, and persistent logout', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'placely-admin-api-'));
-    tempDirs.push(tmpDir);
-    const dbPath = path.join(tmpDir, 'admin.db');
+  it('supports full setup, session, config update, password rotation, audit logs, and persistent logout', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
 
-    const srv1 = await startAdminServer({ DATABASE_PATH: dbPath });
+    const srv1 = await startAdminServer();
 
     // 1. Initial status requires setup
     const statusRes = await fetch(`${srv1.baseUrl}/status`);
@@ -95,6 +72,8 @@ describe('admin module HTTP API', () => {
     assert.equal(statusJson.data.configuredViaEnv, false);
     assert.equal(statusJson.data.needsSetup, true);
     assert.equal(statusJson.data.accountTierOverride, 'Pro Account');
+    // Stage 2 behavior: the admin login gate is the default first screen.
+    assert.equal(statusJson.data.requireLoginOnLaunch, true);
 
     // 2. Login before setup returns 400
     const preLoginRes = await fetch(`${srv1.baseUrl}/login`, {
@@ -123,12 +102,10 @@ describe('admin module HTTP API', () => {
     assert.equal(setupJson.data.admin.email, 'admin@placely.dev');
     assert.ok(setupJson.data.token.includes('.'));
 
-    const storedAccount = srv1.dbClient
-      .getConnection()
-      .prepare('SELECT email, password_hash, salt FROM admin_accounts WHERE id = 1')
-      .get() as { email: string; password_hash: string; salt: string };
+    const storedAccount = await AdminAccountModel.findById(1).lean<AdminAccountMongoRecord | null>();
+    assert.ok(storedAccount);
     assert.equal(storedAccount.email, 'admin@placely.dev');
-    assert.notEqual(storedAccount.password_hash, 'InitialPassword1!');
+    assert.notEqual(storedAccount.passwordHash, 'InitialPassword1!');
     assert.ok(storedAccount.salt.length >= 32);
 
     // 5. Duplicate setup is forbidden
@@ -262,8 +239,8 @@ describe('admin module HTTP API', () => {
     await srv1.close();
     activeServers.pop();
 
-    // Restart server pointing at same SQLite file & secret
-    const srv2 = await startAdminServer({ DATABASE_PATH: dbPath });
+    // Restart server pointing at the same MongoDB test database & secret
+    const srv2 = await startAdminServer({}, { resetCollections: false });
     const afterRestartRevoked = await fetch(`${srv2.baseUrl}/session`, {
       headers: { Authorization: `Bearer ${newLoginJson.data.token}` },
     });
@@ -278,7 +255,13 @@ describe('admin module HTTP API', () => {
     assert.equal(srv2Login.status, 200);
   });
 
-  it('enforces brute-force login rate limiting', async () => {
+  it('enforces brute-force login rate limiting', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startAdminServer({
       ADMIN_MAX_LOGIN_ATTEMPTS: '3',
       ADMIN_LOCK_WINDOW_MS: '60000',
@@ -312,7 +295,13 @@ describe('admin module HTTP API', () => {
     assert.ok(lockedJson.error.details.retryAfterSeconds >= 1);
   });
 
-  it('supports ADMIN_PASSCODE environment mode and blocks setup/password rotation', async () => {
+  it('supports ADMIN_PASSCODE environment mode and blocks setup/password rotation', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startAdminServer({
       ADMIN_PASSCODE: 'env-super-secret-passcode',
     });
@@ -357,5 +346,106 @@ describe('admin module HTTP API', () => {
       }),
     });
     assert.equal(rotateRes.status, 400);
+  });
+
+  it('serves HttpOnly cookie sessions with CSRF-protected mutations across modules', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
+    const srv = await startAdminServer();
+
+    const setupRes = await fetch(`${srv.baseUrl}/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'cookie-admin@placely.dev', password: 'CookieAdmin1!' }),
+    });
+    assert.equal(setupRes.status, 201);
+
+    const setCookies = setupRes.headers.getSetCookie();
+    const sessionCookieLine = setCookies.find((line) =>
+      line.startsWith('placely_admin_session=')
+    );
+    assert.ok(sessionCookieLine, 'Expected an admin session Set-Cookie header.');
+    assert.match(sessionCookieLine, /HttpOnly/i);
+    assert.match(sessionCookieLine, /SameSite=Lax/i);
+    assert.match(sessionCookieLine, /Path=\//i);
+
+    const cookieToken = sessionCookieLine!.split(';')[0]!.split('=')[1]!;
+    assert.ok(cookieToken.length > 0);
+    const cookieHeader = `placely_admin_session=${cookieToken}`;
+
+    // Cookie alone restores the admin session after a page refresh.
+    const sessionRes = await fetch(`${srv.baseUrl}/session`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(sessionRes.status, 200);
+    const sessionJson = (await sessionRes.json()) as {
+      data: { admin: { email: string } };
+    };
+    assert.equal(sessionJson.data.admin.email, 'cookie-admin@placely.dev');
+
+    // Cookie also authorizes workspace/profile APIs via the shared auth middleware.
+    const profileRes = await fetch(`${srv.baseUrl.replace('/admin', '')}/profile`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(profileRes.status, 200);
+
+    // Cookie-authenticated mutations require the CSRF header.
+    const noCsrfRes = await fetch(`${srv.baseUrl}/config`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+      body: JSON.stringify({ requireLoginOnLaunch: false }),
+    });
+    assert.equal(noCsrfRes.status, 403);
+
+    const profileNoCsrfRes = await fetch(
+      `${srv.baseUrl.replace('/admin', '')}/profile/reset`,
+      {
+        method: 'POST',
+        headers: { Cookie: cookieHeader },
+      }
+    );
+    assert.equal(profileNoCsrfRes.status, 403);
+
+    // With the CSRF header, cookie-authenticated mutations succeed.
+    const withCsrfRes = await fetch(`${srv.baseUrl}/config`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookieHeader,
+        'X-Placely-CSAF': '1',
+      },
+      body: JSON.stringify({ requireLoginOnLaunch: false }),
+    });
+    assert.equal(withCsrfRes.status, 200);
+
+    const profileCsrfRes = await fetch(
+      `${srv.baseUrl.replace('/admin', '')}/profile/reset`,
+      {
+        method: 'POST',
+        headers: { Cookie: cookieHeader, 'X-Placely-CSAF': '1' },
+      }
+    );
+    assert.equal(profileCsrfRes.status, 200);
+
+    // Logout clears the cookie and revokes the session server-side.
+    const logoutRes = await fetch(`${srv.baseUrl}/logout`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader, 'X-Placely-CSAF': '1' },
+    });
+    assert.equal(logoutRes.status, 200);
+    const logoutCookies = logoutRes.headers.getSetCookie();
+    assert.ok(
+      logoutCookies.some((line) => line.startsWith('placely_admin_session=;')),
+      'Expected logout to clear the admin session cookie.'
+    );
+
+    const revokedRes = await fetch(`${srv.baseUrl}/session`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(revokedRes.status, 401);
   });
 });

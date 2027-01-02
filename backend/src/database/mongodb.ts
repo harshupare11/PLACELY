@@ -1,9 +1,7 @@
 import mongoose from 'mongoose';
+import type { DatabaseHealth } from '../common/types.js';
 
-export interface MongoHealth {
-  status: 'up' | 'down';
-  database: string | null;
-}
+export type MongoHealth = DatabaseHealth;
 
 export interface MongoDatabaseClient {
   connect(uri: string): Promise<void>;
@@ -13,20 +11,23 @@ export interface MongoDatabaseClient {
 }
 
 /**
- * Manages the MongoDB connection independently of SQLite.
+ * Manages the application's MongoDB connection lifecycle.
  */
 export function createMongoDatabaseClient(): MongoDatabaseClient {
   return {
     async connect(uri: string): Promise<void> {
-      if (!uri.trim()) {
-        throw new Error('MONGODB_URI is not configured');
+      const normalizedUri = uri.trim();
+      if (!normalizedUri) {
+        throw new Error(
+          'MONGODB_URI is not configured. Set MONGODB_URI in the runtime environment (or backend/.env) before starting the server.'
+        );
       }
 
       if (mongoose.connection.readyState === 1) {
         return;
       }
 
-      await mongoose.connect(uri, {
+      await mongoose.connect(normalizedUri, {
         serverSelectionTimeoutMS: 10000,
       });
     },
@@ -36,24 +37,36 @@ export function createMongoDatabaseClient(): MongoDatabaseClient {
     },
 
     async checkHealth(): Promise<MongoHealth> {
+      const startedAt = performance.now();
+
       if (!this.isConnected()) {
         return {
           status: 'down',
+          latencyMs: 0,
+          engine: 'mongodb',
           database: null,
+          error: 'MongoDB client is not connected',
         };
       }
 
       try {
         await mongoose.connection.db?.admin().ping();
+        const latencyMs = Math.round((performance.now() - startedAt) * 100) / 100;
 
         return {
           status: 'up',
+          latencyMs,
+          engine: 'mongodb',
           database: mongoose.connection.name ?? null,
         };
-      } catch {
+      } catch (err) {
+        const latencyMs = Math.round((performance.now() - startedAt) * 100) / 100;
         return {
           status: 'down',
+          latencyMs,
+          engine: 'mongodb',
           database: mongoose.connection.name ?? null,
+          error: err instanceof Error ? err.message : 'MongoDB ping failed',
         };
       }
     },

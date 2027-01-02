@@ -25,7 +25,7 @@ interface AdminAuthContextValue {
 }
 
 const DEFAULT_CONFIG: AdminConfigState = {
-  requireLoginOnLaunch: false,
+  requireLoginOnLaunch: true,
   accountTierOverride: 'Pro Account',
   systemAnnouncement: '',
   updatedAt: '',
@@ -47,7 +47,8 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 }
 
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
-  // Token kept strictly in React memory (never persisted in localStorage/sessionStorage)
+  // Bearer token is kept strictly in React memory (never persisted in web storage).
+  // After a page refresh the HttpOnly session cookie restores the admin session.
   const [token, setToken] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
 
@@ -71,6 +72,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshStatus = useCallback(async () => {
+    setStatusLoading(true);
     try {
       const data = await adminApi.getStatus();
       setBackendReachable(true);
@@ -84,34 +86,38 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       }));
     } catch {
       setBackendReachable(false);
-    } finally {
-      setStatusLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+  const applySessionData = useCallback((data: {
+    admin: AdminUser;
+    configuredViaEnv: boolean;
+    config?: AdminConfigState;
+    auditLogs?: AuditLogEntry[];
+  }) => {
+    setBackendReachable(true);
+    setAdminUser(data.admin);
+    setConfiguredViaEnv(Boolean(data.configuredViaEnv));
+    if (data.config) setConfig(data.config);
+    if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
+  }, []);
 
-  const loadSessionData = useCallback(
-    async (activeToken: string): Promise<boolean> => {
-      try {
-        const data = await adminApi.getSession(activeToken);
-        setBackendReachable(true);
-        setAdminUser(data.admin);
-        setConfiguredViaEnv(Boolean(data.configuredViaEnv));
-        if (data.config) setConfig(data.config);
-        if (Array.isArray(data.auditLogs)) setAuditLogs(data.auditLogs);
-        return true;
-      } catch (err) {
-        if (err instanceof ApiClientError && err.status === 401) {
-          clearSessionState();
-        }
-        return false;
-      }
-    },
-    [clearSessionState]
-  );
+  const restoreSessionFromCookie = useCallback(async (): Promise<void> => {
+    try {
+      const data = await adminApi.getSession(null);
+      applySessionData(data);
+    } catch {
+      // No cookie or an expired/revoked session: the visitor stays logged out.
+    }
+  }, [applySessionData]);
+
+  useEffect(() => {
+    void (async () => {
+      await refreshStatus();
+      await restoreSessionFromCookie();
+      setStatusLoading(false);
+    })();
+  }, [refreshStatus, restoreSessionFromCookie]);
 
   const claimAdmin = async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
@@ -121,7 +127,11 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       setToken(data.token);
       setAdminUser(data.admin);
       setNeedsSetup(false);
-      await loadSessionData(data.token);
+      try {
+        applySessionData(await adminApi.getSession(data.token));
+      } catch {
+        // Login succeeded; session details refresh on the next session fetch.
+      }
       return true;
     } catch (err) {
       setAuthError(extractErrorMessage(err, 'Could not create admin account.'));
@@ -136,7 +146,11 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       setBackendReachable(true);
       setToken(data.token);
       setAdminUser(data.admin);
-      await loadSessionData(data.token);
+      try {
+        applySessionData(await adminApi.getSession(data.token));
+      } catch {
+        // Login succeeded; session details refresh on the next session fetch.
+      }
       return true;
     } catch (err) {
       setAuthError(extractErrorMessage(err, 'Invalid credentials.'));
@@ -145,21 +159,21 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logoutAdmin = async () => {
-    const activeToken = token;
     clearSessionState();
     setAuthError(null);
-    if (!activeToken) return;
     try {
-      await adminApi.logout(activeToken);
+      await adminApi.logout(token);
     } catch {
       // Session already cleared locally; ignore network errors on logout
     }
   };
 
+  const hasActiveSession = Boolean(adminUser);
+
   const updateAdminConfig = async (
     partial: Partial<AdminConfigState>
   ): Promise<boolean> => {
-    if (!token) return false;
+    if (!hasActiveSession) return false;
     setAuthError(null);
     try {
       const data = await adminApi.updateConfig(token, partial);
@@ -180,7 +194,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     currentPassword: string,
     newPassword: string
   ): Promise<boolean> => {
-    if (!token) return false;
+    if (!hasActiveSession) return false;
     setAuthError(null);
     try {
       const data = await adminApi.changePassword(token, currentPassword, newPassword);
@@ -201,7 +215,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const clearAuditLogs = async (): Promise<boolean> => {
-    if (!token) return false;
+    if (!hasActiveSession) return false;
     setAuthError(null);
     try {
       const data = await adminApi.clearAuditLogs(token);
@@ -228,7 +242,7 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         needsSetup,
         adminUser,
         authToken: token,
-        isAuthenticated: Boolean(token && adminUser),
+        isAuthenticated: hasActiveSession,
         config,
         auditLogs,
         authError,

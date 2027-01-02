@@ -48,15 +48,14 @@ export class UsersService {
     private readonly logger: Logger
   ) {}
 
-  private getEffectiveAccountTier(): string {
-    return (
-      this.adminService.getStatus().accountTierOverride ||
-      'Pro Account'
-    );
+  private async getEffectiveAccountTier(): Promise<string> {
+    const status = await this.adminService.getStatus();
+    return status.accountTierOverride || 'Pro Account';
   }
 
-  public isLoginRequiredOnLaunch(): boolean {
-    return this.adminService.getStatus().requireLoginOnLaunch;
+  public async isLoginRequiredOnLaunch(): Promise<boolean> {
+    const status = await this.adminService.getStatus();
+    return status.requireLoginOnLaunch;
   }
 
   private resolveTargetUserId(
@@ -124,7 +123,7 @@ export class UsersService {
     }
 
     // Fallback to Module 1 admin bearer authentication.
-    const admin = this.adminService.authenticateToken(token);
+    const admin = await this.adminService.authenticateToken(token);
 
     return {
       kind: 'admin',
@@ -157,7 +156,7 @@ export class UsersService {
 
     const profile = await this.repository.getProfileBundle(
       account.id,
-      this.getEffectiveAccountTier()
+      await this.getEffectiveAccountTier()
     );
 
     const token = signUserSessionToken({
@@ -167,7 +166,7 @@ export class UsersService {
       ttlMs: this.runtimeConfig.sessionTtlMs,
     });
 
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       account.email,
       'User Account Registered',
       `Created profile for ${profile.user.name}.`
@@ -266,7 +265,7 @@ export class UsersService {
 
     const profile = await this.repository.getProfileBundle(
       account.id,
-      this.getEffectiveAccountTier()
+      await this.getEffectiveAccountTier()
     );
 
     const token = signUserSessionToken({
@@ -333,7 +332,7 @@ export class UsersService {
 
     const profile = await this.repository.getProfileBundle(
       actor.userId,
-      this.getEffectiveAccountTier()
+      await this.getEffectiveAccountTier()
     );
 
     const supportRequests =
@@ -421,7 +420,7 @@ export class UsersService {
         ? actor.email
         : account.email;
 
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       actorLabel,
       account.passwordHash
         ? 'User Password Rotated'
@@ -468,7 +467,7 @@ export class UsersService {
 
     return {
       users: await this.repository.listUsers(
-        this.getEffectiveAccountTier()
+        await this.getEffectiveAccountTier()
       ),
     };
   }
@@ -488,7 +487,7 @@ export class UsersService {
 
     return this.repository.getProfileBundle(
       userId,
-      this.getEffectiveAccountTier()
+      await this.getEffectiveAccountTier()
     );
   }
 
@@ -509,7 +508,7 @@ export class UsersService {
     return this.repository.updateProfile(
       userId,
       input,
-      this.getEffectiveAccountTier()
+      await this.getEffectiveAccountTier()
     );
   }
 
@@ -642,7 +641,7 @@ export class UsersService {
 
     const profile = await this.repository.getProfileBundle(
       userId,
-      this.getEffectiveAccountTier()
+      await this.getEffectiveAccountTier()
     );
 
     const contactEmail =
@@ -655,7 +654,7 @@ export class UsersService {
         message: input.message,
       });
 
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       contactEmail,
       'Support Request Submitted',
       `Ticket ${supportRequest.id} created.`
@@ -721,7 +720,7 @@ export class UsersService {
         status
       );
 
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       actor.email,
       'Support Request Updated',
       `Ticket ${requestId} marked as ${status}.`
@@ -746,7 +745,7 @@ export class UsersService {
     const bundle =
       await this.repository.resetWorkspaceProfile(
         userId,
-        this.getEffectiveAccountTier()
+        await this.getEffectiveAccountTier()
       );
 
     const actorLabel =
@@ -754,7 +753,7 @@ export class UsersService {
         ? actor.email
         : bundle.user.email;
 
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       actorLabel,
       'Profile Reset',
       `Reset profile, education, and skills for user #${userId}.`

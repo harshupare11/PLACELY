@@ -1,28 +1,25 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../common/async-handler.js';
 import type { Logger } from '../../common/logger.js';
-import type { DatabaseClient } from '../../database/client.js';
 import { createProfileAuthMiddleware } from '../users/users.middleware.js';
 import type { UsersService } from '../users/users.service.js';
 import { FeedController } from './feed.controller.js';
-import { FeedRepository } from './feed.repository.js';
+import { FeedMongoRepository } from './feed.mongodb.repository.js';
 import { FeedService } from './feed.service.js';
 
 export interface CreateFeedModuleDeps {
   logger: Logger;
-  dbClient: DatabaseClient;
   usersService: UsersService;
 }
 
 export function createFeedModule({
   logger,
-  dbClient,
   usersService,
 }: CreateFeedModuleDeps): {
   router: Router;
   service: FeedService;
 } {
-  const repository = new FeedRepository(dbClient);
+  const repository = new FeedMongoRepository();
   const service = new FeedService(repository, logger.child({ module: 'feed' }));
   const controller = new FeedController(service);
   const authMiddleware = createProfileAuthMiddleware(usersService, {
@@ -43,4 +40,3 @@ export function createFeedModule({
 
   return { router, service };
 }
-

@@ -50,33 +50,37 @@ export const adminApi = {
       body: { email, password },
     }),
 
-  logout: (token: string) =>
+  logout: (token: string | null) =>
     apiRequest<{ ok: true }>('/admin/logout', {
       method: 'POST',
       token,
     }),
 
-  getSession: (token: string) =>
+  getSession: (token: string | null) =>
     apiRequest<AdminSessionResponse>('/admin/session', {
       method: 'GET',
       token,
     }),
 
-  updateConfig: (token: string, partial: Partial<AdminConfigState>) =>
+  updateConfig: (token: string | null, partial: Partial<AdminConfigState>) =>
     apiRequest<AdminConfigUpdateResponse>('/admin/config', {
       method: 'PATCH',
       token,
       body: partial,
     }),
 
-  changePassword: (token: string, currentPassword: string, newPassword: string) =>
+  changePassword: (
+    token: string | null,
+    currentPassword: string,
+    newPassword: string
+  ) =>
     apiRequest<AdminChangePasswordResponse>('/admin/change-password', {
       method: 'POST',
       token,
       body: { currentPassword, newPassword },
     }),
 
-  clearAuditLogs: (token: string) =>
+  clearAuditLogs: (token: string | null) =>
     apiRequest<AdminAuditLogsResponse>('/admin/audit-logs', {
       method: 'DELETE',
       token,

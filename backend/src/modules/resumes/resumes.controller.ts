@@ -14,14 +14,14 @@ export class ResumesController {
   public list = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const resumes = this.service.listResumes(actor, targetUserId);
+    const resumes = await this.service.listResumes(actor, targetUserId);
     sendSuccess(res, { resumes }, 200);
   };
 
   public getContent = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const resume = this.service.getResumeContent(
+    const resume = await this.service.getResumeContent(
       actor,
       String(req.params.id || ''),
       targetUserId
@@ -33,7 +33,7 @@ export class ResumesController {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
     const input = validateCreateResumeInput(req.body);
-    const resume = this.service.createResume(actor, input, targetUserId);
+    const resume = await this.service.createResume(actor, input, targetUserId);
     sendSuccess(res, { resume }, 201);
   };
 
@@ -41,7 +41,7 @@ export class ResumesController {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
     const input = validateUpdateResumeInput(req.body);
-    const resumes = this.service.updateResume(
+    const resumes = await this.service.updateResume(
       actor,
       String(req.params.id || ''),
       input,
@@ -53,7 +53,7 @@ export class ResumesController {
   public remove = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const resumes = this.service.deleteResume(
+    const resumes = await this.service.deleteResume(
       actor,
       String(req.params.id || ''),
       targetUserId
@@ -64,7 +64,7 @@ export class ResumesController {
   public reset = async (req: Request, res: Response): Promise<void> => {
     const actor = getProfileActor(res);
     const targetUserId = parseTargetUserId(req.query.userId);
-    const resumes = this.service.resetResumes(actor, targetUserId);
+    const resumes = await this.service.resetResumes(actor, targetUserId);
     sendSuccess(res, { resumes }, 200);
   };
 }

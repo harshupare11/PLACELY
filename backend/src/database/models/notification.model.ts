@@ -21,7 +21,7 @@ const notificationSchema = new Schema<NotificationRecord>(
 
     title: { type: String, required: true },
 
-    detail: { type: String, required: true, default: '' },
+    detail: { type: String, required: false, default: '' },
 
     timeLabel: {
       type: String,
@@ -37,7 +37,7 @@ const notificationSchema = new Schema<NotificationRecord>(
 
     targetTab: {
       type: String,
-      required: true,
+      required: false,
       default: '',
     },
 

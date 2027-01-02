@@ -48,6 +48,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
   }
+  if (options.method && options.method !== 'GET') {
+    // Required for cookie-authenticated mutations (CSRF defense in depth).
+    headers['X-Placely-CSAF'] = '1';
+  }
   if (options.token) {
     headers['Authorization'] = `Bearer ${options.token}`;
   }
@@ -55,6 +59,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
     method: options.method ?? 'GET',
     headers,
+    credentials: 'include',
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 

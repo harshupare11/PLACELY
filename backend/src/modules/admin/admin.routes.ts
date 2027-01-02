@@ -1,26 +1,29 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../common/async-handler.js';
+import { ADMIN_SESSION_COOKIE_NAME } from '../../common/session-cookie.js';
 import type { Logger } from '../../common/logger.js';
 import type { AppConfig } from '../../config/env.js';
-import type { DatabaseClient } from '../../database/client.js';
 import { AdminController } from './admin.controller.js';
 import { createRequireAdminMiddleware } from './admin.middleware.js';
-import { AdminRepository } from './admin.repository.js';
+import { AdminMongoRepository } from './admin.mongodb.repository.js';
 import { AdminService } from './admin.service.js';
 
 export interface CreateAdminModuleDeps {
   config: AppConfig;
   logger: Logger;
-  dbClient: DatabaseClient;
 }
 
-export function createAdminModule({ config, logger, dbClient }: CreateAdminModuleDeps): {
+export function createAdminModule({ config, logger }: CreateAdminModuleDeps): {
   router: Router;
   service: AdminService;
 } {
-  const repository = new AdminRepository(dbClient);
+  const repository = new AdminMongoRepository();
   const service = new AdminService(repository, config.admin, logger.child({ module: 'admin' }));
-  const controller = new AdminController(service);
+  const controller = new AdminController(service, {
+    name: ADMIN_SESSION_COOKIE_NAME,
+    maxAgeMs: config.admin.sessionTtlMs,
+    secure: config.isProduction,
+  });
   const requireAdmin = createRequireAdminMiddleware(service);
 
   const router = Router();

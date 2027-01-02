@@ -113,7 +113,7 @@ function parseCorsOrigins(rawValue: string | undefined): string[] {
   }
   return value
     .split(',')
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter((origin) => origin.length > 0);
 }
 
@@ -249,6 +249,15 @@ export function loadConfig(
   }
 
   const mongodbUri = (envSource.MONGODB_URI ?? '').trim();
+  if (
+    mongodbUri.length > 0 &&
+    !mongodbUri.startsWith('mongodb://') &&
+    !mongodbUri.startsWith('mongodb+srv://')
+  ) {
+    errors.push(
+      'Invalid MONGODB_URI: must start with "mongodb://" or "mongodb+srv://"'
+    );
+  }
   const rawGeminiApiKey = (envSource.GEMINI_API_KEY ?? '').trim();
   const geminiModel = (envSource.GEMINI_MODEL ?? 'gemini-2.5-flash').trim() || 'gemini-2.5-flash';
 

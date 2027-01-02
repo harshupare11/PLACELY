@@ -1,10 +1,10 @@
 import type { Request, Response } from 'express';
 import { NotFoundError } from '../../common/errors.js';
 import { sendSuccess } from '../../common/http-response.js';
-import type { ApplicationsRepository } from '../applications/applications.repository.js';
+import type { ApplicationsMongoRepository } from '../applications/applications.mongodb.repository.js';
 import { getProfileActor } from '../users/users.middleware.js';
 import { parseTargetUserId } from '../users/users.validation.js';
-import type { InterviewsRepository } from '../interviews/interviews.repository.js';
+import type { InterviewsMongoRepository } from '../interviews/interviews.mongodb.repository.js';
 import type { AiService } from './ai.service.js';
 import type { AiPrepContext } from './ai.types.js';
 import { validateAiPrepInput } from './ai.validation.js';
@@ -12,8 +12,8 @@ import { validateAiPrepInput } from './ai.validation.js';
 export class AiController {
   constructor(
     private readonly service: AiService,
-    private readonly applicationsRepository: ApplicationsRepository,
-    private readonly interviewsRepository: InterviewsRepository
+    private readonly applicationsRepository: ApplicationsMongoRepository,
+    private readonly interviewsRepository: InterviewsMongoRepository
   ) {}
 
   public status = async (_req: Request, res: Response): Promise<void> => {
@@ -42,7 +42,7 @@ export class AiController {
     };
 
     if (input.interviewId) {
-      const interview = this.interviewsRepository.getInterviewById(
+      const interview = await this.interviewsRepository.getInterviewById(
         targetUserId,
         input.interviewId
       );
@@ -53,7 +53,7 @@ export class AiController {
       context.existingPrepNotes = interview.prepNotes;
       context.notes = '';
     } else if (input.applicationId) {
-      const application = this.applicationsRepository.getApplicationById(
+      const application = await this.applicationsRepository.getApplicationById(
         targetUserId,
         input.applicationId
       );

@@ -1,18 +1,16 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../common/async-handler.js';
 import type { Logger } from '../../common/logger.js';
-import type { DatabaseClient } from '../../database/client.js';
 import type { AdminService } from '../admin/admin.service.js';
 import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import { createProfileAuthMiddleware } from '../users/users.middleware.js';
 import type { UsersService } from '../users/users.service.js';
 import { ApplicationsController } from './applications.controller.js';
-import { ApplicationsRepository } from './applications.repository.js';
+import { ApplicationsMongoRepository } from './applications.mongodb.repository.js';
 import { ApplicationsService } from './applications.service.js';
 
 export interface CreateApplicationsModuleDeps {
   logger: Logger;
-  dbClient: DatabaseClient;
   adminService: AdminService;
   usersService: UsersService;
   feedRecorder?: WorkspaceFeedRecorder;
@@ -20,15 +18,15 @@ export interface CreateApplicationsModuleDeps {
 
 export function createApplicationsModule({
   logger,
-  dbClient,
   adminService,
   usersService,
   feedRecorder,
 }: CreateApplicationsModuleDeps): {
   router: Router;
   service: ApplicationsService;
+  repository: ApplicationsMongoRepository;
 } {
-  const repository = new ApplicationsRepository(dbClient);
+  const repository = new ApplicationsMongoRepository();
   const service = new ApplicationsService(
     repository,
     adminService,
@@ -62,5 +60,5 @@ export function createApplicationsModule({
   router.patch('/:id/checklist/:itemId', asyncHandler(controller.updateChecklistItem));
   router.delete('/:id/checklist/:itemId', asyncHandler(controller.deleteChecklistItem));
 
-  return { router, service };
+  return { router, service, repository };
 }

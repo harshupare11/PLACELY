@@ -102,9 +102,9 @@ const checklistSchema = new Schema<ChecklistRecord>(
 
 const recruiterSchema = new Schema<RecruiterRecord>(
   {
-    name: { type: String, required: true, default: '' },
-    role: { type: String, required: true, default: '' },
-    email: { type: String, required: true, default: '' },
+    name: { type: String, required: false, default: '' },
+    role: { type: String, required: false, default: '' },
+    email: { type: String, required: false, default: '' },
   },
   { _id: false }
 );
@@ -117,15 +117,15 @@ const applicationSchema = new Schema<ApplicationRecord>(
     role: { type: String, required: true },
     location: { type: String, required: true, default: 'Remote' },
     appliedDate: { type: String, required: true },
-    followUpDate: { type: String, required: true, default: '' },
+    followUpDate: { type: String, required: false, default: '' },
     status: {
       type: String,
       required: true,
       enum: ['Applied', 'Shortlisted', 'Interview', 'Selected', 'Rejected'],
     },
-    jobUrl: { type: String, required: true, default: '' },
-    salaryRange: { type: String, required: true, default: '' },
-    notes: { type: String, required: true, default: '' },
+    jobUrl: { type: String, required: false, default: '' },
+    salaryRange: { type: String, required: false, default: '' },
+    notes: { type: String, required: false, default: '' },
     notesList: { type: [noteSchema], default: [] },
     timeline: { type: [timelineSchema], default: [] },
     attachedResumeId: { type: String, default: null },

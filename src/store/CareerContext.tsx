@@ -403,8 +403,12 @@ interface CareerContextValue extends CareerState {
 const CareerContext = createContext<CareerContextValue | null>(null);
 
 export function CareerProvider({ children }: { children: React.ReactNode }) {
-  const { authToken: adminToken, config: adminConfig, statusLoading: adminStatusLoading } =
-    useAdminAuth();
+  const {
+    authToken: adminToken,
+    isAuthenticated: adminAuthenticated,
+    config: adminConfig,
+    statusLoading: adminStatusLoading,
+  } = useAdminAuth();
 
   const [state, setState] = useState<CareerState>(DEFAULT_STATE);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -446,7 +450,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const tokenToUse = overrideToken !== undefined ? overrideToken : effectiveToken;
-      if (adminConfig.requireLoginOnLaunch && !tokenToUse) {
+      if (adminConfig.requireLoginOnLaunch && !tokenToUse && !adminAuthenticated) {
         setApplicationsLoading(false);
         setApplicationsError(null);
         return;
@@ -469,7 +473,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         setApplicationsLoading(false);
       }
     },
-    [adminStatusLoading, adminConfig.requireLoginOnLaunch, effectiveToken]
+    [adminStatusLoading, adminConfig.requireLoginOnLaunch, adminAuthenticated, effectiveToken]
   );
 
   const fetchApplicationsPage = useCallback(
@@ -512,7 +516,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const tokenToUse = overrideToken !== undefined ? overrideToken : effectiveToken;
-      if (adminConfig.requireLoginOnLaunch && !tokenToUse) {
+      if (adminConfig.requireLoginOnLaunch && !tokenToUse && !adminAuthenticated) {
         setWorkspaceLoading(false);
         setWorkspaceError(null);
         return;
@@ -550,14 +554,14 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
         setWorkspaceLoading(false);
       }
     },
-    [adminStatusLoading, adminConfig.requireLoginOnLaunch, effectiveToken]
+    [adminStatusLoading, adminConfig.requireLoginOnLaunch, adminAuthenticated, effectiveToken]
   );
 
   const refreshProfile = useCallback(async () => {
     if (adminStatusLoading) {
       return;
     }
-    if (adminConfig.requireLoginOnLaunch && !effectiveToken) {
+    if (adminConfig.requireLoginOnLaunch && !effectiveToken && !adminAuthenticated) {
       setProfileLoading(false);
       setProfileError(null);
       return;
@@ -596,6 +600,7 @@ export function CareerProvider({ children }: { children: React.ReactNode }) {
   }, [
     adminStatusLoading,
     adminConfig.requireLoginOnLaunch,
+    adminAuthenticated,
     effectiveToken,
     userToken,
   ]);

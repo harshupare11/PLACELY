@@ -1,56 +1,18 @@
 import assert from 'node:assert/strict';
-import type http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, it } from 'node:test';
-import { createApp } from '../../../src/app.js';
-import { createLogger } from '../../../src/common/logger.js';
-import { loadConfig } from '../../../src/config/env.js';
-import { createDatabaseClient } from '../../../src/database/client.js';
-import { runMigrations } from '../../../src/database/migrator.js';
+import { after, afterEach, describe, it } from 'node:test';
+import {
+  disconnectMongoTestConnection,
+  ensureMongoTestConnection,
+  startMongoTestApp,
+  type MongoTestServer,
+} from '../../helpers/mongo-test-harness.js';
 
-interface TestServer {
-  apiUrl: string;
-  close: () => Promise<void>;
-}
+const activeServers: MongoTestServer[] = [];
 
-const activeServers: TestServer[] = [];
-
-async function startServer(): Promise<TestServer> {
-  const config = loadConfig(
-    {
-      NODE_ENV: 'test',
-      LOG_LEVEL: 'silent',
-      DATABASE_PATH: ':memory:',
-      API_PREFIX: '/api/v1',
-      ADMIN_SESSION_SECRET: 'admin-test-secret-0123456789abcdef',
-      USER_SESSION_SECRET: 'user-test-secret-fedcba9876543210',
-    },
-    { loadDotEnv: false }
-  );
-
-  const logger = createLogger({ level: config.logLevel });
-  const dbClient = createDatabaseClient(config.databasePath);
-  const db = dbClient.connect();
-  runMigrations(db);
-
-  const app = createApp({ config, logger, dbClient });
-  const server = await new Promise<http.Server>((resolve) => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
-  });
-  const address = server.address() as AddressInfo;
-
-  const instance: TestServer = {
-    apiUrl: `http://127.0.0.1:${address.port}/api/v1`,
-    close: async () => {
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
-      dbClient.close();
-    },
-  };
-
-  activeServers.push(instance);
-  return instance;
+async function startServer(): Promise<MongoTestServer> {
+  const srv = await startMongoTestApp();
+  activeServers.push(srv);
+  return srv;
 }
 
 afterEach(async () => {
@@ -60,8 +22,18 @@ afterEach(async () => {
   }
 });
 
+after(async () => {
+  await disconnectMongoTestConnection();
+});
+
 describe('ai module HTTP API', () => {
-  it('reports disabled status and rejects prep generation without a configured key', async () => {
+  it('reports disabled status and rejects prep generation without a configured key', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startServer();
 
     const statusRes = await fetch(`${srv.apiUrl}/ai/status`);

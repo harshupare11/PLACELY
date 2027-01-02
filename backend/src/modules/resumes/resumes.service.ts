@@ -3,12 +3,12 @@ import type { Logger } from '../../common/logger.js';
 import type { AdminService } from '../admin/admin.service.js';
 import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import type { ProfileActor } from '../users/users.types.js';
-import type { ResumesRepository } from './resumes.repository.js';
+import type { ResumesMongoRepository } from './resumes.mongodb.repository.js';
 import type { CreateResumeInput, ResumeContentDto, ResumeItemDto, UpdateResumeInput } from './resumes.types.js';
 
 export class ResumesService {
   constructor(
-    private readonly repository: ResumesRepository,
+    private readonly repository: ResumesMongoRepository,
     private readonly feedRecorder: WorkspaceFeedRecorder,
     private readonly adminService: AdminService,
     private readonly logger: Logger
@@ -31,34 +31,37 @@ export class ResumesService {
     return `workspace-user-${actor.userId}`;
   }
 
-  public listResumes(actor: ProfileActor, requestedUserId?: number): ResumeItemDto[] {
+  public async listResumes(
+    actor: ProfileActor,
+    requestedUserId?: number
+  ): Promise<ResumeItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.listResumes(userId);
   }
 
-  public getResumeContent(
+  public async getResumeContent(
     actor: ProfileActor,
     resumeId: string,
     requestedUserId?: number
-  ): ResumeContentDto {
+  ): Promise<ResumeContentDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.getResumeContent(userId, resumeId);
   }
 
-  public createResume(
+  public async createResume(
     actor: ProfileActor,
     input: CreateResumeInput,
     requestedUserId?: number
-  ): ResumeItemDto {
+  ): Promise<ResumeItemDto> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    const resume = this.repository.createResume(userId, input);
-    this.feedRecorder.recordActivity(userId, {
+    const resume = await this.repository.createResume(userId, input);
+    await this.feedRecorder.recordActivity(userId, {
       type: 'resume',
       prefixText: 'Uploaded ',
       highlightText: resume.fileName,
       suffixText: '.',
     });
-    this.adminService.recordSecurityEvent(
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Resume Uploaded',
       `Stored resume version "${resume.fileName}".`
@@ -67,30 +70,30 @@ export class ResumesService {
     return resume;
   }
 
-  public updateResume(
+  public async updateResume(
     actor: ProfileActor,
     resumeId: string,
     input: UpdateResumeInput,
     requestedUserId?: number
-  ): ResumeItemDto[] {
+  ): Promise<ResumeItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     if (input.isPrimary) {
-      this.repository.setPrimaryResume(userId, resumeId);
+      await this.repository.setPrimaryResume(userId, resumeId);
     }
     if (input.targetRole !== undefined) {
-      this.repository.updateResumeTargetRole(userId, resumeId, input.targetRole);
+      await this.repository.updateResumeTargetRole(userId, resumeId, input.targetRole);
     }
     return this.repository.listResumes(userId);
   }
 
-  public deleteResume(
+  public async deleteResume(
     actor: ProfileActor,
     resumeId: string,
     requestedUserId?: number
-  ): ResumeItemDto[] {
+  ): Promise<ResumeItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    this.repository.deleteResume(userId, resumeId);
-    this.adminService.recordSecurityEvent(
+    await this.repository.deleteResume(userId, resumeId);
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Resume Deleted',
       `Removed resume version for user #${userId}.`
@@ -99,10 +102,13 @@ export class ResumesService {
     return this.repository.listResumes(userId);
   }
 
-  public resetResumes(actor: ProfileActor, requestedUserId?: number): ResumeItemDto[] {
+  public async resetResumes(
+    actor: ProfileActor,
+    requestedUserId?: number
+  ): Promise<ResumeItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    this.repository.resetResumes(userId);
-    this.adminService.recordSecurityEvent(
+    await this.repository.resetResumes(userId);
+    await this.adminService.recordSecurityEvent(
       this.getActorLabel(actor),
       'Resumes Reset',
       `Reset stored resume versions for user #${userId}.`

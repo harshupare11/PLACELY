@@ -1,11 +1,8 @@
-
 import type http from 'node:http';
 import { createApp } from './app.js';
 import { createLogger } from './common/logger.js';
 import { loadConfig } from './config/env.js';
-import { createDatabaseClient } from './database/client.js';
 import { createMongoDatabaseClient } from './database/mongodb.js';
-import { runMigrations } from './database/migrator.js';
 
 async function startServer(): Promise<void> {
   const config = loadConfig();
@@ -16,33 +13,14 @@ async function startServer(): Promise<void> {
     defaultContext: { service: 'placely-backend' },
   });
 
-  // Initialize SQLite (existing database).
-  const dbClient = createDatabaseClient(config.databasePath);
-  const db = dbClient.connect();
+  const mongoClient = createMongoDatabaseClient();
+  await mongoClient.connect(config.mongodbUri);
 
-  const migrationResult = runMigrations(db);
-
-  logger.info('SQLite database initialized', {
-    databasePath: config.databasePath,
-    appliedNow: migrationResult.appliedNow.length,
-    totalApplied: migrationResult.totalApplied,
+  logger.info('MongoDB connected successfully', {
+    database: 'connected',
   });
 
-  // Initialize MongoDB independently.
-  const mongoClient = createMongoDatabaseClient();
-
-  try {
-    await mongoClient.connect(config.mongodbUri);
-
-    logger.info('MongoDB connected successfully', {
-      database: 'connected',
-    });
-  } catch (err) {
-    dbClient.close();
-    throw err;
-  }
-
-  const app = createApp({ config, logger, dbClient });
+  const app = createApp({ config, logger, mongoClient });
 
   let server: http.Server | null = null;
   let isShuttingDown = false;
@@ -52,12 +30,6 @@ async function startServer(): Promise<void> {
       await mongoClient.close();
     } catch (err) {
       logger.error('Error closing MongoDB connection', { error: err });
-    }
-
-    try {
-      dbClient.close();
-    } catch (err) {
-      logger.error('Error closing SQLite connection', { error: err });
     }
   };
 

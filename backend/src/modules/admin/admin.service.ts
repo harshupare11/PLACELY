@@ -14,7 +14,7 @@ import {
   signSessionToken,
   verifySessionToken,
 } from './admin.crypto.js';
-import type { AdminRepository } from './admin.repository.js';
+import type { AdminMongoRepository } from './admin.mongodb.repository.js';
 import type {
   AdminAuthResultDto,
   AdminConfigDto,
@@ -30,7 +30,7 @@ import type {
 
 export class AdminService {
   constructor(
-    private readonly repository: AdminRepository,
+    private readonly repository: AdminMongoRepository,
     private readonly runtimeConfig: AdminRuntimeConfig,
     private readonly logger: Logger
   ) {}
@@ -39,9 +39,11 @@ export class AdminService {
     return this.runtimeConfig.passcode.length > 0;
   }
 
-  public getStatus(): AdminStatusDto {
-    const account = this.repository.getAccount();
-    const config = this.repository.getConfig();
+  public async getStatus(): Promise<AdminStatusDto> {
+    const [account, config] = await Promise.all([
+      this.repository.getAccount(),
+      this.repository.getConfig(),
+    ]);
 
     return {
       configuredViaEnv: this.configuredViaEnv,
@@ -52,7 +54,7 @@ export class AdminService {
     };
   }
 
-  public setupAdmin(input: SetupAdminInput): AdminAuthResultDto {
+  public async setupAdmin(input: SetupAdminInput): Promise<AdminAuthResultDto> {
     if (this.configuredViaEnv) {
       throw new ForbiddenError('Admin passcode is managed via server environment configuration.');
     }
@@ -60,7 +62,7 @@ export class AdminService {
     const salt = generateSalt();
     const passwordHash = hashPassword(input.password, salt);
 
-    const account = this.repository.claimAccountWithAudit({
+    const account = await this.repository.claimAccountWithAudit({
       email: input.email,
       passwordHash,
       salt,
@@ -80,9 +82,12 @@ export class AdminService {
     };
   }
 
-  public loginAdmin(input: LoginAdminInput, clientIp: string): AdminAuthResultDto {
+  public async loginAdmin(
+    input: LoginAdminInput,
+    clientIp: string
+  ): Promise<AdminAuthResultDto> {
     const normalizedClientKey = clientIp.trim() || 'unknown';
-    const existingAttempts = this.repository.getLoginAttempt(normalizedClientKey);
+    const existingAttempts = await this.repository.getLoginAttempt(normalizedClientKey);
 
     if (
       existingAttempts &&
@@ -105,15 +110,15 @@ export class AdminService {
     if (this.configuredViaEnv) {
       const ok = constantTimeCompareStrings(input.password, this.runtimeConfig.passcode);
       if (!ok) {
-        this.repository.recordLoginFailure(
+        await this.repository.recordLoginFailure(
           normalizedClientKey,
           this.runtimeConfig.lockWindowMs
         );
         throw new UnauthorizedError('Invalid admin credentials.');
       }
 
-      this.repository.clearLoginFailures(normalizedClientKey);
-      this.repository.appendAuditLog(
+      await this.repository.clearLoginFailures(normalizedClientKey);
+      await this.repository.appendAuditLog(
         input.email,
         'Admin Sign-In',
         'Authenticated via environment passcode.'
@@ -132,7 +137,7 @@ export class AdminService {
       };
     }
 
-    const account = this.repository.getAccount();
+    const account = await this.repository.getAccount();
     if (!account) {
       throw new BadRequestError(
         'Admin account has not been configured yet. Complete first-run setup.'
@@ -144,15 +149,15 @@ export class AdminService {
     const hashMatches = constantTimeCompareHex(candidateHash, account.passwordHash);
 
     if (!emailMatches || !hashMatches) {
-      this.repository.recordLoginFailure(
+      await this.repository.recordLoginFailure(
         normalizedClientKey,
         this.runtimeConfig.lockWindowMs
       );
       throw new UnauthorizedError('Invalid email or password.');
     }
 
-    this.repository.clearLoginFailures(normalizedClientKey);
-    this.repository.appendAuditLog(
+    await this.repository.clearLoginFailures(normalizedClientKey);
+    await this.repository.appendAuditLog(
       account.email,
       'Admin Sign-In',
       'Session started via password.'
@@ -171,9 +176,9 @@ export class AdminService {
     };
   }
 
-  public authenticateToken(token: string): AuthenticatedAdminContext {
+  public async authenticateToken(token: string): Promise<AuthenticatedAdminContext> {
     const payload = verifySessionToken(token, this.runtimeConfig.sessionSecret);
-    if (!payload || this.repository.isTokenRevoked(payload.jti)) {
+    if (!payload || (await this.repository.isTokenRevoked(payload.jti))) {
       throw new UnauthorizedError('Session is invalid or has expired.', {
         reason: 'INVALID_SESSION',
       });
@@ -187,40 +192,45 @@ export class AdminService {
     };
   }
 
-  public logoutAdmin(admin: AuthenticatedAdminContext): { ok: true } {
-    this.repository.revokeToken(admin.jti, admin.exp);
-    this.repository.appendAuditLog(admin.email, 'Admin Sign-Out', 'Session terminated.');
+  public async logoutAdmin(admin: AuthenticatedAdminContext): Promise<{ ok: true }> {
+    await this.repository.revokeToken(admin.jti, admin.exp);
+    await this.repository.appendAuditLog(admin.email, 'Admin Sign-Out', 'Session terminated.');
     this.logger.info('Admin signed out', { email: admin.email });
     return { ok: true };
   }
 
-  public getSession(adminEmail: string, auditLimit = 50): AdminSessionDto {
+  public async getSession(adminEmail: string, auditLimit = 50): Promise<AdminSessionDto> {
+    const [config, auditLogs] = await Promise.all([
+      this.repository.getConfig(),
+      this.repository.listAuditLogs(auditLimit),
+    ]);
+
     return {
       admin: { email: adminEmail, role: 'admin' },
       configuredViaEnv: this.configuredViaEnv,
-      config: this.repository.getConfig(),
-      auditLogs: this.repository.listAuditLogs(auditLimit),
+      config,
+      auditLogs,
     };
   }
 
-  public updateConfig(
+  public async updateConfig(
     adminEmail: string,
     input: UpdateAdminConfigInput
-  ): { config: AdminConfigDto; auditLogs: AuditLogEntryDto[] } {
-    const config = this.repository.updateConfigWithAudit(input, adminEmail);
-    const auditLogs = this.repository.listAuditLogs(50);
+  ): Promise<{ config: AdminConfigDto; auditLogs: AuditLogEntryDto[] }> {
+    const config = await this.repository.updateConfigWithAudit(input, adminEmail);
+    const auditLogs = await this.repository.listAuditLogs(50);
     return { config, auditLogs };
   }
 
-  public changePassword(
+  public async changePassword(
     adminEmail: string,
     input: ChangeAdminPasswordInput
-  ): { ok: true; auditLogs: AuditLogEntryDto[] } {
+  ): Promise<{ ok: true; auditLogs: AuditLogEntryDto[] }> {
     if (this.configuredViaEnv) {
       throw new BadRequestError('Passcode is controlled by the ADMIN_PASSCODE server secret.');
     }
 
-    const account = this.repository.getAccount();
+    const account = await this.repository.getAccount();
     if (!account) {
       throw new BadRequestError('No claimed admin account found.');
     }
@@ -234,7 +244,7 @@ export class AdminService {
 
     const newSalt = generateSalt();
     const newHash = hashPassword(input.newPassword, newSalt);
-    this.repository.updatePasswordWithAudit({
+    await this.repository.updatePasswordWithAudit({
       actorEmail: adminEmail,
       passwordHash: newHash,
       salt: newSalt,
@@ -243,24 +253,30 @@ export class AdminService {
 
     return {
       ok: true,
-      auditLogs: this.repository.listAuditLogs(50),
+      auditLogs: await this.repository.listAuditLogs(50),
     };
   }
 
-  public listAuditLogs(limit = 50): { auditLogs: AuditLogEntryDto[] } {
+  public async listAuditLogs(limit = 50): Promise<{ auditLogs: AuditLogEntryDto[] }> {
     return {
-      auditLogs: this.repository.listAuditLogs(limit),
+      auditLogs: await this.repository.listAuditLogs(limit),
     };
   }
 
-  public clearAuditLogs(adminEmail: string): { auditLogs: AuditLogEntryDto[] } {
-    this.repository.clearAuditLogsWithEntry(adminEmail);
+  public async clearAuditLogs(
+    adminEmail: string
+  ): Promise<{ auditLogs: AuditLogEntryDto[] }> {
+    await this.repository.clearAuditLogsWithEntry(adminEmail);
     return {
-      auditLogs: this.repository.listAuditLogs(50),
+      auditLogs: await this.repository.listAuditLogs(50),
     };
   }
 
-  public recordSecurityEvent(actor: string, action: string, detail: string): void {
-    this.repository.appendAuditLog(actor, action, detail);
+  public async recordSecurityEvent(
+    actor: string,
+    action: string,
+    detail: string
+  ): Promise<void> {
+    await this.repository.appendAuditLog(actor, action, detail);
   }
 }

@@ -41,7 +41,6 @@ export interface RecordNotificationInput {
  * and resumes services to persist workspace activity & notification events.
  */
 export interface WorkspaceFeedRecorder {
-  recordActivity(userId: number, input: RecordActivityInput): void;
-  recordNotification(userId: number, input: RecordNotificationInput): void;
+  recordActivity(userId: number, input: RecordActivityInput): Promise<void>;
+  recordNotification(userId: number, input: RecordNotificationInput): Promise<void>;
 }
-

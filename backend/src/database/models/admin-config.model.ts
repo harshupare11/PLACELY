@@ -15,7 +15,7 @@ const adminConfigSchema = new Schema<AdminConfigRecord>(
     requireLoginOnLaunch: {
       type: Boolean,
       required: true,
-      default: false,
+      default: true,
     },
     accountTierOverride: {
       type: String,
@@ -24,7 +24,6 @@ const adminConfigSchema = new Schema<AdminConfigRecord>(
     },
     systemAnnouncement: {
       type: String,
-      required: true,
       default: '',
     },
     updatedAt: { type: String, required: true },

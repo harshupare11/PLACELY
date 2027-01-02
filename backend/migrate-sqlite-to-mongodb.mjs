@@ -1,49 +1,52 @@
-﻿
+
 import 'dotenv/config';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import mongoose from 'mongoose';
 
-const EXPECTED_SOURCE_COUNTS = {
-  users: 2,
-  user_profiles: 2,
-  user_education: 2,
-  user_skill_groups: 3,
-  user_skills: 11,
-  support_requests: 0,
-  user_login_attempts: 1,
-  user_revoked_tokens: 0,
-  admin_accounts: 1,
-  admin_config: 1,
-  admin_audit_logs: 7,
-  admin_login_attempts: 0,
-  admin_revoked_tokens: 0,
-  applications: 12,
-  application_notes: 8,
-  application_timeline: 26,
-  application_checklist: 13,
-  interviews: 5,
-  resumes: 3,
-  activities: 6,
-  notifications: 4,
-};
+const REQUIRED_SOURCE_TABLES = [
+  'users',
+  'user_profiles',
+  'user_education',
+  'user_skill_groups',
+  'user_skills',
+  'support_requests',
+  'user_login_attempts',
+  'user_revoked_tokens',
+  'admin_accounts',
+  'admin_config',
+  'admin_audit_logs',
+  'admin_login_attempts',
+  'admin_revoked_tokens',
+  'applications',
+  'application_notes',
+  'application_timeline',
+  'application_checklist',
+  'interviews',
+  'resumes',
+  'activities',
+  'notifications',
+];
 
-const EXPECTED_DESTINATION_COUNTS = {
-  users: 2,
-  support_requests: 0,
-  user_login_attempts: 1,
-  user_revoked_tokens: 0,
-  admin_accounts: 1,
-  admin_configs: 1,
-  admin_audit_logs: 7,
-  admin_login_attempts: 0,
-  admin_revoked_tokens: 0,
-  applications: 12,
-  interviews: 5,
-  resumes: 3,
-  activities: 6,
-  notifications: 4,
-};
+const COLLECTION_NAMES = [
+  'users',
+  'support_requests',
+  'user_login_attempts',
+  'user_revoked_tokens',
+  'admin_accounts',
+  'admin_configs',
+  'admin_audit_logs',
+  'admin_login_attempts',
+  'admin_revoked_tokens',
+  'applications',
+  'interviews',
+  'resumes',
+  'activities',
+  'notifications',
+  'sequence_counters',
+];
+
+const BATCH_SIZE = 500;
 
 const ENUMS = {
   activity: ['offer', 'interview', 'applied', 'resume', 'status'],
@@ -513,6 +516,11 @@ function buildDocuments(source) {
     createdAt: item.created_at,
   }));
 
+  const maxUserId = userDocuments.reduce(
+    (max, doc) => (doc._id > max ? doc._id : max),
+    0
+  );
+
   return {
     users: userDocuments,
     support_requests: supportRequests,
@@ -528,6 +536,7 @@ function buildDocuments(source) {
     resumes,
     activities,
     notifications,
+    sequence_counters: [{ _id: 'users', seq: maxUserId }],
   };
 }
 
@@ -545,16 +554,37 @@ function assertUniqueField(list, field, collection) {
   );
 }
 
-function validateDocuments(documents) {
+function computeExpectedDestinationCounts(source) {
+  return {
+    users: source.users.length,
+    support_requests: source.support_requests.length,
+    user_login_attempts: source.user_login_attempts.length,
+    user_revoked_tokens: source.user_revoked_tokens.length,
+    admin_accounts: source.admin_accounts.length,
+    admin_configs: source.admin_config.length,
+    admin_audit_logs: source.admin_audit_logs.length,
+    admin_login_attempts: source.admin_login_attempts.length,
+    admin_revoked_tokens: source.admin_revoked_tokens.length,
+    applications: source.applications.length,
+    interviews: source.interviews.length,
+    resumes: source.resumes.length,
+    activities: source.activities.length,
+    notifications: source.notifications.length,
+    sequence_counters: 1,
+  };
+}
+
+function validateDocuments(documents, source) {
   assertUniqueField(documents.users, 'email', 'users');
   assertUniqueField(documents.admin_accounts, 'email', 'admin_accounts');
+  const expectedCounts = computeExpectedDestinationCounts(source);
 
   for (const [collection, list] of Object.entries(documents)) {
     checkUniqueIds(list, collection);
 
     assert(
-      list.length === EXPECTED_DESTINATION_COUNTS[collection],
-      `${collection}: expected ${EXPECTED_DESTINATION_COUNTS[collection]} documents, got ${list.length}`
+      list.length === expectedCounts[collection],
+      `${collection}: expected ${expectedCounts[collection]} documents, got ${list.length}`
     );
   }
 
@@ -645,17 +675,17 @@ function validateDocuments(documents) {
   }
 
   assert(
-    educationIds.size === EXPECTED_SOURCE_COUNTS.user_education,
+    educationIds.size === source.user_education.length,
     'Embedded education count does not match SQLite'
   );
 
   assert(
-    groupIds.size === EXPECTED_SOURCE_COUNTS.user_skill_groups,
+    groupIds.size === source.user_skill_groups.length,
     'Embedded skill group count does not match SQLite'
   );
 
   assert(
-    skillIds.size === EXPECTED_SOURCE_COUNTS.user_skills,
+    skillIds.size === source.user_skills.length,
     'Embedded skill count does not match SQLite'
   );
 
@@ -670,15 +700,15 @@ function validateDocuments(documents) {
   );
 
   assert(
-    embeddedNotes === EXPECTED_SOURCE_COUNTS.application_notes,
+    embeddedNotes === source.application_notes.length,
     'Embedded application notes count does not match SQLite'
   );
   assert(
-    embeddedTimeline === EXPECTED_SOURCE_COUNTS.application_timeline,
+    embeddedTimeline === source.application_timeline.length,
     'Embedded application timeline count does not match SQLite'
   );
   assert(
-    embeddedChecklist === EXPECTED_SOURCE_COUNTS.application_checklist,
+    embeddedChecklist === source.application_checklist.length,
     'Embedded application checklist count does not match SQLite'
   );
 }
@@ -776,97 +806,81 @@ async function verifyMigratedDocuments(db, expectedDocuments) {
 }
 
 async function migrateDocuments(db, documents) {
-  const session = await mongoose.startSession();
+  console.log('\nStarting idempotent batched MongoDB migration ($setOnInsert)...\n');
 
-  try {
-    session.startTransaction({
-      readConcern: { level: 'snapshot' },
-      writeConcern: { w: 'majority' },
-      readPreference: 'primary',
-    });
+  let totalInserted = 0;
+  let totalExistingSkipped = 0;
+  let totalFailed = 0;
 
-    console.log('\nStarting MongoDB migration transaction...\n');
-
-    for (const [collection, list] of Object.entries(documents)) {
-      if (list.length === 0) {
-        console.log(`[SKIP] ${collection}: no documents`);
-        continue;
-      }
-
-      await db.collection(collection).insertMany(list, {
-        session,
-        ordered: true,
-      });
-
-      console.log(`[INSERTED] ${collection}: ${list.length}`);
+  for (const [collection, list] of Object.entries(documents)) {
+    if (list.length === 0) {
+      console.log(`[SKIP] ${collection.padEnd(26)} 0 source documents`);
+      continue;
     }
 
-    console.log('\nVerifying imported MongoDB documents...\n');
+    const mongoCollection = db.collection(collection);
+    let insertedForCol = 0;
+    let skippedForCol = 0;
 
-    for (const [collection, expectedDocuments] of Object.entries(documents)) {
-      if (expectedDocuments.length === 0) {
-        continue;
-      }
+    for (let offset = 0; offset < list.length; offset += BATCH_SIZE) {
+      const batch = list.slice(offset, offset + BATCH_SIZE);
+      const operations = batch.map((doc) => ({
+        updateOne: {
+          filter: { _id: doc._id },
+          update: { $setOnInsert: doc },
+          upsert: true,
+        },
+      }));
 
-      const mongoCollection = db.collection(collection);
-
-      const actualCount = await mongoCollection.countDocuments(
-        {},
-        { session }
-      );
-
-      assert(
-        actualCount === expectedDocuments.length,
-        `${collection}: expected ${expectedDocuments.length} documents, found ${actualCount}`
-      );
-
-      const actualDocuments = await mongoCollection.find(
-        {},
-        {
-          projection: { _id: 1 },
-          session,
-        }
-      ).toArray();
-
-      const expectedIds = new Set(
-        expectedDocuments.map(item => JSON.stringify(item._id))
-      );
-
-      const actualIds = new Set(
-        actualDocuments.map(item => JSON.stringify(item._id))
-      );
-
-      assert(
-        actualIds.size === expectedIds.size,
-        `${collection}: duplicate or unexpected document IDs detected`
-      );
-
-      for (const id of expectedIds) {
-        assert(
-          actualIds.has(id),
-          `${collection}: imported document ID ${id} is missing`
+      try {
+        const result = await mongoCollection.bulkWrite(operations, { ordered: false });
+        insertedForCol += result.upsertedCount ?? 0;
+        skippedForCol += batch.length - (result.upsertedCount ?? 0);
+      } catch (err) {
+        totalFailed += batch.length;
+        console.error(
+          `[ERROR] ${collection} batch @${offset}: ${err instanceof Error ? err.message : String(err)}`
         );
+        throw err;
       }
+    }
 
-      console.log(
-        `[VERIFIED] ${collection}: ${actualCount} documents and all IDs`
+    totalInserted += insertedForCol;
+    totalExistingSkipped += skippedForCol;
+    console.log(
+      `[MIGRATED] ${collection.padEnd(24)} inserted=${insertedForCol} existingSkipped=${skippedForCol} total=${list.length}`
+    );
+  }
+
+  console.log(
+    `\n[SUMMARY] inserted=${totalInserted}, existingSkipped=${totalExistingSkipped}, failed=${totalFailed}`
+  );
+  migrationCommitted = true;
+
+  console.log('\nVerifying imported MongoDB document counts and IDs...\n');
+
+  for (const [collection, expectedDocuments] of Object.entries(documents)) {
+    if (expectedDocuments.length === 0) {
+      continue;
+    }
+
+    const mongoCollection = db.collection(collection);
+    const actualDocuments = await mongoCollection
+      .find({}, { projection: { _id: 1 } })
+      .toArray();
+    const actualIds = new Set(actualDocuments.map((item) => JSON.stringify(item._id)));
+
+    for (const expected of expectedDocuments) {
+      const serialized = JSON.stringify(expected._id);
+      assert(
+        actualIds.has(serialized),
+        `${collection}: imported document ID ${serialized} is missing`
       );
     }
 
-    await session.commitTransaction();
-
-    migrationCommitted = true;
-
-    console.log('\n[PASS] MongoDB transaction committed successfully');
-  } catch (error) {
-    if (session.inTransaction()) {
-      await session.abortTransaction();
-      console.error('\n[ROLLBACK] MongoDB transaction aborted');
-    }
-
-    throw error;
-  } finally {
-    await session.endSession();
+    console.log(
+      `[VERIFIED] ${collection.padEnd(24)} totalInMongo=${actualDocuments.length} expectedAtLeast=${expectedDocuments.length}`
+    );
   }
 }
 
@@ -891,29 +905,35 @@ async function createModelIndexes(db) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const allowedArgs = new Set(['--dry-run', '--apply', '--verify', '--local']);
 
   assert(
-    args.every(arg =>
-      ['--dry-run', '--apply', '--verify'].includes(arg)
-    ),
-    'Invalid argument. Use --dry-run, --apply or --verify.'
-  );
-
-  assert(
-    args.length <= 1,
-    'Use only one mode: --dry-run, --apply or --verify.'
+    args.every((arg) => allowedArgs.has(arg)),
+    'Invalid argument. Use --dry-run, --apply, --verify (with optional --local on --dry-run).'
   );
 
   const applyMode = args.includes('--apply');
   const verifyMode = args.includes('--verify');
+  const localOnly = args.includes('--local');
+
+  assert(
+    Number(applyMode) + Number(verifyMode) <= 1,
+    'Use at most one primary mode: --dry-run (default), --apply, or --verify.'
+  );
+  assert(
+    !localOnly || (!applyMode && !verifyMode),
+    '--local is only supported with --dry-run.'
+  );
 
   verificationMode = verifyMode;
 
   const mode = applyMode
-    ? 'APPLY'
+    ? 'APPLY (IDEMPOTENT)'
     : verifyMode
-      ? 'VERIFY'
-      : 'READ ONLY';
+      ? 'VERIFY (READ ONLY)'
+      : localOnly
+        ? 'DRY RUN (LOCAL SQLITE + TRANSFORM CHECK)'
+        : 'DRY RUN';
 
   console.log(
     applyMode
@@ -952,7 +972,7 @@ async function main() {
     ).all().map(item => item.name)
   );
 
-  for (const table of Object.keys(EXPECTED_SOURCE_COUNTS)) {
+  for (const table of REQUIRED_SOURCE_TABLES) {
     assert(actualTables.has(table), `Missing SQLite table: ${table}`);
   }
 
@@ -961,91 +981,63 @@ async function main() {
   const source = {};
   let totalSourceRows = 0;
 
-  console.log('\nSQLite source counts:\n');
+  console.log('\nSQLite source counts (live):\n');
 
-  for (const [table, expected] of Object.entries(EXPECTED_SOURCE_COUNTS)) {
+  for (const table of REQUIRED_SOURCE_TABLES) {
     const data = rows(sqlite, table);
-
     source[table] = data;
     totalSourceRows += data.length;
-
-    assert(
-      data.length === expected,
-      `${table}: expected ${expected} rows, found ${data.length}`
-    );
-
     console.log(`[PASS] ${table.padEnd(26)} ${data.length}`);
   }
 
-  assert(
-    totalSourceRows === 107,
-    `Expected 107 source rows, got ${totalSourceRows}`
-  );
-
   console.log('\n[PASS] Total SQLite rows:', totalSourceRows);
 
-  const uri = process.env.MONGODB_URI;
-
-  assert(uri, 'MONGODB_URI is missing from backend .env');
-
-  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
-
-  mongoConnected = true;
-
-  const db = mongoose.connection.db;
-
-  assert(db, 'MongoDB database handle is unavailable');
-
-  assert(
-    mongoose.connection.name === 'placely',
-    `Expected MongoDB database placely, connected to ${mongoose.connection.name}`
-  );
-
-  console.log('\n[PASS] MongoDB connected to placely');
-
-  if (!verifyMode) {
-    const existingCollections = await db.listCollections().toArray();
-
-    assert(
-      existingCollections.length === 0,
-      `MongoDB destination is not empty. Found ${existingCollections.length} collections. No changes made.`
-    );
-
-    console.log('[PASS] MongoDB destination has zero collections');
-  } else {
-    console.log(
-      '[PASS] Verification mode: existing MongoDB data will be read only'
-    );
-  }
-
   const documents = buildDocuments(source);
-
-  validateDocuments(documents);
+  validateDocuments(documents, source);
 
   console.log('\nMongoDB document mapping:\n');
 
   let totalDestinationDocuments = 0;
-
-  for (const [collection, expected] of Object.entries(EXPECTED_DESTINATION_COUNTS)) {
+  for (const collection of COLLECTION_NAMES) {
     const actual = documents[collection].length;
-
     totalDestinationDocuments += actual;
-
     console.log(`[PASS] ${collection.padEnd(26)} ${actual}`);
   }
 
-  assert(
-    totalDestinationDocuments === 42,
-    `Expected 42 destination documents, got ${totalDestinationDocuments}`
-  );
+  console.log('\nEmbedded records preserved:');
+  console.log('  User education:', source.user_education.length);
+  console.log('  User skill groups:', source.user_skill_groups.length);
+  console.log('  User skills:', source.user_skills.length);
+  console.log('  Application notes:', source.application_notes.length);
+  console.log('  Application timeline entries:', source.application_timeline.length);
+  console.log('  Application checklist items:', source.application_checklist.length);
 
-  console.log('\nEmbedded records:');
-  console.log('  User education: 2');
-  console.log('  User skill groups: 3');
-  console.log('  User skills: 11');
-  console.log('  Application notes: 8');
-  console.log('  Application timeline entries: 26');
-  console.log('  Application checklist items: 13');
+  if (localOnly) {
+    console.log('\n==============================================');
+    console.log('LOCAL DRY RUN PASSED (MongoDB network check skipped)');
+    console.log('Source rows validated:', totalSourceRows);
+    console.log('Destination documents prepared:', totalDestinationDocuments);
+    console.log('SQLite writes performed: 0');
+    console.log('==============================================\n');
+    return;
+  }
+
+  const uri = process.env.MONGODB_URI;
+  assert(uri, 'MONGODB_URI is missing from backend .env');
+
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  mongoConnected = true;
+
+  const db = mongoose.connection.db;
+  assert(db, 'MongoDB database handle is unavailable');
+  console.log('\n[PASS] MongoDB connected to database:', mongoose.connection.name);
+
+  if (verifyMode) {
+    console.log('[PASS] Verification mode: existing MongoDB data will be read only');
+  } else {
+    const existingCollections = await db.listCollections().toArray();
+    console.log('[INFO] Existing MongoDB collections:', existingCollections.length);
+  }
 
   if (verifyMode) {
     await verifyMigratedDocuments(db, documents);

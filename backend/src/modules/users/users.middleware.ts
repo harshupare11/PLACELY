@@ -10,6 +10,12 @@ import {
   ForbiddenError,
   UnauthorizedError,
 } from '../../common/errors.js';
+import {
+  CSRF_HEADER_NAME,
+  hasValidCsrfHeader,
+  isMutatingRequest,
+  readAdminSessionCookieToken,
+} from '../../common/session-cookie.js';
 
 import type { UsersService } from './users.service.js';
 import type { ProfileActor } from './users.types.js';
@@ -90,6 +96,38 @@ export function createProfileAuthMiddleware(
           return;
         }
 
+        const adminCookieToken = readAdminSessionCookieToken(req);
+
+        if (adminCookieToken.length > 0) {
+          if (isMutatingRequest(req) && !hasValidCsrfHeader(req)) {
+            throw new ForbiddenError(
+              'Cookie-authenticated requests must include the CSRF header.',
+              { reason: 'CSRF_VALIDATION_FAILED', header: CSRF_HEADER_NAME }
+            );
+          }
+
+          const actor = await usersService.authenticateBearerToken(
+            adminCookieToken,
+            requestedUserId
+          );
+
+          if (options.adminOnly && actor.kind !== 'admin') {
+            throw new ForbiddenError(
+              'Administrator privileges are required.'
+            );
+          }
+
+          if (options.userOnly && actor.kind !== 'user') {
+            throw new ForbiddenError(
+              'User session token is required.'
+            );
+          }
+
+          res.locals.profileActor = actor;
+          next();
+          return;
+        }
+
         if (options.requireToken) {
           throw new UnauthorizedError(
             'Authentication required.',
@@ -97,7 +135,7 @@ export function createProfileAuthMiddleware(
           );
         }
 
-        if (usersService.isLoginRequiredOnLaunch()) {
+        if (await usersService.isLoginRequiredOnLaunch()) {
           throw new UnauthorizedError(
             'Workspace access requires authentication when launch gate is enabled.',
             { reason: 'LAUNCH_GATE_ENABLED' }

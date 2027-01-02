@@ -14,11 +14,15 @@ export function createCorsMiddleware(allowedOrigins: string[]): RequestHandler {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (requestOrigin && originSet.has(requestOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
       res.setHeader('Vary', 'Origin');
     }
 
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Request-Id');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type,Authorization,X-Request-Id,X-Placely-CSAF'
+    );
 
     if (req.method === 'OPTIONS') {
       res.status(204).end();

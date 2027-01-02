@@ -1,59 +1,38 @@
 import assert from 'node:assert/strict';
-import type http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { afterEach, describe, it } from 'node:test';
-import { createApp } from '../../../src/app.js';
-import { createLogger } from '../../../src/common/logger.js';
-import { loadConfig } from '../../../src/config/env.js';
-import { createDatabaseClient } from '../../../src/database/client.js';
-import { runMigrations } from '../../../src/database/migrator.js';
+import { after, afterEach, describe, it } from 'node:test';
+import {
+  disconnectMongoTestConnection,
+  ensureMongoTestConnection,
+  startMongoTestApp,
+  type MongoTestServer,
+} from '../../helpers/mongo-test-harness.js';
 
-interface TestServer {
-  apiUrl: string;
-  dbClient: ReturnType<typeof createDatabaseClient>;
-  close: () => Promise<void>;
+const activeServers: MongoTestServer[] = [];
+
+async function startServer(overrides: Record<string, string> = {}): Promise<MongoTestServer> {
+  const srv = await startMongoTestApp(overrides);
+  activeServers.push(srv);
+  return srv;
 }
 
-const activeServers: TestServer[] = [];
-
-async function startServer(overrides: Record<string, string> = {}): Promise<TestServer> {
-  const config = loadConfig(
-    {
-      NODE_ENV: 'test',
-      LOG_LEVEL: 'silent',
-      DATABASE_PATH: ':memory:',
-      API_PREFIX: '/api/v1',
-      ADMIN_SESSION_SECRET: 'admin-test-secret-0123456789abcdef',
-      USER_SESSION_SECRET: 'user-test-secret-fedcba9876543210',
-      ...overrides,
-    },
-    { loadDotEnv: false }
-  );
-
-  const logger = createLogger({ level: config.logLevel });
-  const dbClient = createDatabaseClient(config.databasePath);
-  const db = dbClient.connect();
-  runMigrations(db);
-
-  const app = createApp({ config, logger, dbClient });
-  const server = await new Promise<http.Server>((resolve) => {
-    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+async function disableLaunchGate(apiUrl: string): Promise<void> {
+  const setupRes = await fetch(`${apiUrl}/admin/setup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'gate@placely.dev', password: 'GatePassword1!' }),
   });
-  const address = server.address() as AddressInfo;
+  assert.equal(setupRes.status, 201);
+  const token = ((await setupRes.json()) as { data: { token: string } }).data.token;
 
-  const instance: TestServer = {
-    apiUrl: `http://127.0.0.1:${address.port}/api/v1`,
-    dbClient,
-    close: async () => {
-      await new Promise<void>((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
-      dbClient.close();
+  const patchRes = await fetch(`${apiUrl}/admin/config`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
     },
-  };
-
-  activeServers.push(instance);
-  return instance;
+    body: JSON.stringify({ requireLoginOnLaunch: false }),
+  });
+  assert.equal(patchRes.status, 200);
 }
 
 afterEach(async () => {
@@ -63,9 +42,21 @@ afterEach(async () => {
   }
 });
 
+after(async () => {
+  await disconnectMongoTestConnection();
+});
+
 describe('users & profile module HTTP API + Module 1 integration', () => {
-  it('loads starter profile, updates profile/education/skills, and resets workspace cleanly', async () => {
+  it('loads starter profile, updates profile/education/skills, and resets workspace cleanly', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startServer();
+
+    await disableLaunchGate(srv.apiUrl);
 
     // 1. Seeded workspace profile loads with real DB records
     const initRes = await fetch(`${srv.apiUrl}/profile`);
@@ -178,7 +169,13 @@ describe('users & profile module HTTP API + Module 1 integration', () => {
     assert.equal(resetJson.data.skillGroups.length, 3);
   });
 
-  it('supports user registration, login rate limiting, password rotation, and persistent logout', async () => {
+  it('supports user registration, login rate limiting, password rotation, and persistent logout', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startServer({
       ADMIN_MAX_LOGIN_ATTEMPTS: '2',
       ADMIN_LOCK_WINDOW_MS: '60000',
@@ -276,6 +273,10 @@ describe('users & profile module HTTP API + Module 1 integration', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: 'jordan@placely.dev', password: 'Nope!' }),
       });
+      if (badLogin.status !== 401) {
+        console.log('BAD LOGIN STATUS:', badLogin.status);
+        console.log('BAD LOGIN RESPONSE:', await badLogin.text());
+      }
       assert.equal(badLogin.status, 401);
     }
 
@@ -287,7 +288,13 @@ describe('users & profile module HTTP API + Module 1 integration', () => {
     assert.equal(lockedLogin.status, 429);
   });
 
-  it('enforces cross-role permission boundaries, Module 1 launch gate, tier sync, and support triage', async () => {
+  it('enforces cross-role permission boundaries, Module 1 launch gate, tier sync, and support triage', async (t) => {
+    const probe = await ensureMongoTestConnection();
+    if (!probe.ready) {
+      t.skip(probe.skipReason);
+      return;
+    }
+
     const srv = await startServer();
 
     // Claim Module 1 admin

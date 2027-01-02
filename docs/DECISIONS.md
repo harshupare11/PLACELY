@@ -55,5 +55,21 @@
   - Completed the frontend persistence migration: `CareerContext` now hydrates interviews, resumes, activities, and notifications from the backend (with per-user token handling), removes all localStorage usage, exposes interview deletion and AI status, and Settings shows the AI enablement state plus server-side reset/export.
 - **Production packaging decision:** root `npm run build` now emits the Vite bundle (`dist/`) and an esbuild-bundled ESM `server.js` (node modules external); `npm start` runs `node server.js`, which serves `dist/` and reverse-proxies `/api/v1` and `/health` to the backend on port 4000.
 
+## 10. Database Migration from SQLite to MongoDB
+- **Context:** Migrated the entire Placely backend from local SQLite (`backend/data/placely.db`) to MongoDB via `mongoose` (`^9.13.6`).
+- **Decision:**
+  - Embedded bounded 1:1/1:N aggregates inside `users` (`profile`, `preferences`, `education`, `skillGroups[].skills`) and `applications` (`recruiter`, `notesList`, `timeline`, `checklist`), preserving numeric user IDs via atomic `sequence_counters` (`_id: 'users'`) and keeping unbounded logs/collections (`admin_audit_logs`, `activities`, `notifications`, `interviews`, `resumes`, `support_requests`, auth lockout/revocation stores) as separate indexed collections.
+  - Replaced runtime SQLite bootstrap and `dbClient` wiring with `MongoDatabaseClient` (`src/database/mongodb.ts`), async readiness checks (`GET /health`, `GET /api/v1/health`), and per-module `*.mongodb.repository.ts` implementations.
+  - Designed runtime mutations and `migrate-sqlite-to-mongodb.mjs` (`$setOnInsert` batched upserts) without hard dependency on multi-document replica-set transactions so the backend and migration run identically against both MongoDB Atlas clusters and standalone self-hosted `mongod` instances.
+  - Updated automated integration tests to use an isolated `MONGODB_TEST_URI` harness (`tests/helpers/mongo-test-harness.ts`) that enforces the exact `placely_test` database name and skips live DB assertions cleanly when no test MongoDB instance is reachable, rather than mutating production `MONGODB_URI`.
+
+## 11. Stabilization, HttpOnly Cookie Auth & Mongoose Empty-String Safety
+- **Context:** Full stabilization pass against live MongoDB Atlas (`placely_test`) following SQLite-to-MongoDB migration and HttpOnly admin session cookie adoption.
+- **Decision:**
+  - Removed `required: true` from Mongoose `String` fields that default to `''` and legitimately accept empty strings (`interview.model.ts`: `prepNotes`, `interviewerInfo`, `actionUrl`, `displayTime`; `notification.model.ts`: `detail`, `targetTab`; `activity.model.ts`: `prefixText`; `user.model.ts`: `education.details`; `application.model.ts`: `recruiter.{name,role,email}`).
+  - Retained `placely_admin_session` (`HttpOnly`, `SameSite=Lax`, `Secure` in production) and `X-Placely-CSAF: 1` header consistently across backend middleware, CORS allowlist (`Access-Control-Allow-Credentials: true` for explicit origins), and frontend `apiRequest` (`credentials: 'include'`).
+  - Updated `CareerContext.refreshProfile` to allow cookie-authenticated admin refreshes when `requireLoginOnLaunch` is `true` and in-memory token is `null`.
+  - Updated root `server.ts` proxy to support `https://` `BACKEND_URL` upstream connections and forward `x-forwarded-proto`.
+
 
 

@@ -9,16 +9,46 @@ import { BadRequestError } from '../../src/common/errors.js';
 import { sendSuccess } from '../../src/common/http-response.js';
 import { createLogger } from '../../src/common/logger.js';
 import { loadConfig } from '../../src/config/env.js';
-import { createDatabaseClient } from '../../src/database/client.js';
-import { runMigrations } from '../../src/database/migrator.js';
+import type { MongoDatabaseClient } from '../../src/database/mongodb.js';
 
 interface TestHarness {
   baseUrl: string;
-  dbClient: ReturnType<typeof createDatabaseClient>;
   close: () => Promise<void>;
 }
 
 const activeHarnesses: TestHarness[] = [];
+
+function createMockMongoClient(connected: boolean): MongoDatabaseClient {
+  let state = connected;
+  return {
+    async connect(): Promise<void> {
+      state = true;
+    },
+    isConnected(): boolean {
+      return state;
+    },
+    async checkHealth() {
+      if (!state) {
+        return {
+          status: 'down' as const,
+          latencyMs: 0,
+          engine: 'mongodb' as const,
+          database: null,
+          error: 'MongoDB client is not connected',
+        };
+      }
+      return {
+        status: 'up' as const,
+        latencyMs: 1,
+        engine: 'mongodb' as const,
+        database: 'placely_test',
+      };
+    },
+    async close(): Promise<void> {
+      state = false;
+    },
+  };
+}
 
 async function startTestApp(options: {
   nodeEnv?: 'development' | 'test' | 'production';
@@ -29,24 +59,19 @@ async function startTestApp(options: {
     {
       NODE_ENV: options.nodeEnv ?? 'test',
       LOG_LEVEL: 'silent',
-      DATABASE_PATH: ':memory:',
+      MONGODB_URI: 'mongodb://127.0.0.1:27017/placely_test',
       API_PREFIX: '/api/v1',
       CORS_ORIGIN: 'http://localhost:3000',
     },
     { loadDotEnv: false }
   );
   const logger = createLogger({ level: config.logLevel });
-  const dbClient = createDatabaseClient(config.databasePath);
-
-  if (options.connectDb !== false) {
-    const db = dbClient.connect();
-    runMigrations(db);
-  }
+  const mongoClient = createMockMongoClient(options.connectDb !== false);
 
   const app = createApp({
     config,
     logger,
-    dbClient,
+    mongoClient,
     modules: options.modules,
   });
 
@@ -57,12 +82,11 @@ async function startTestApp(options: {
   const address = server.address() as AddressInfo;
   const harness: TestHarness = {
     baseUrl: `http://127.0.0.1:${address.port}`,
-    dbClient,
     close: async () => {
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
-      dbClient.close();
+      await mongoClient.close();
     },
   };
 
@@ -92,7 +116,7 @@ describe('app foundation & HTTP endpoints', () => {
         data: {
           status: string;
           service: string;
-          database: { status: string; appliedMigrations: number };
+          database: { status: string; engine: string; database: string };
         };
         meta: { requestId: string };
       };
@@ -101,7 +125,8 @@ describe('app foundation & HTTP endpoints', () => {
       assert.equal(body.data.status, 'ok');
       assert.equal(body.data.service, 'placely-backend');
       assert.equal(body.data.database.status, 'up');
-      assert.ok(body.data.database.appliedMigrations >= 1);
+      assert.equal(body.data.database.engine, 'mongodb');
+      assert.equal(body.data.database.database, 'placely_test');
       assert.equal(body.meta.requestId, requestId);
     }
   });

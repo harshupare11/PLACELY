@@ -1,7 +1,7 @@
 import { ForbiddenError, NotFoundError } from '../../common/errors.js';
 import type { Logger } from '../../common/logger.js';
 import type { ProfileActor } from '../users/users.types.js';
-import type { FeedRepository } from './feed.repository.js';
+import type { FeedMongoRepository } from './feed.mongodb.repository.js';
 import type {
   ActivityItemDto,
   NotificationItemDto,
@@ -12,7 +12,7 @@ import type {
 
 export class FeedService implements WorkspaceFeedRecorder {
   constructor(
-    private readonly repository: FeedRepository,
+    private readonly repository: FeedMongoRepository,
     private readonly logger: Logger
   ) {}
 
@@ -29,59 +29,66 @@ export class FeedService implements WorkspaceFeedRecorder {
     return actor.userId;
   }
 
-  public listActivities(actor: ProfileActor, requestedUserId?: number): ActivityItemDto[] {
+  public async listActivities(
+    actor: ProfileActor,
+    requestedUserId?: number
+  ): Promise<ActivityItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.listActivities(userId);
   }
 
-  public listNotifications(
+  public async listNotifications(
     actor: ProfileActor,
     requestedUserId?: number
-  ): NotificationItemDto[] {
+  ): Promise<NotificationItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
     return this.repository.listNotifications(userId);
   }
 
-  public markNotificationRead(
+  public async markNotificationRead(
     actor: ProfileActor,
     notificationId: string,
     requestedUserId?: number
-  ): NotificationItemDto[] {
+  ): Promise<NotificationItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    if (!this.repository.markNotificationRead(userId, notificationId)) {
+    const updated = await this.repository.markNotificationRead(userId, notificationId);
+    if (!updated) {
       throw new NotFoundError('Notification not found.');
     }
     return this.repository.listNotifications(userId);
   }
 
-  public markAllNotificationsRead(
+  public async markAllNotificationsRead(
     actor: ProfileActor,
     requestedUserId?: number
-  ): NotificationItemDto[] {
+  ): Promise<NotificationItemDto[]> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    this.repository.markAllNotificationsRead(userId);
+    await this.repository.markAllNotificationsRead(userId);
     return this.repository.listNotifications(userId);
   }
 
-  public resetWorkspaceFeed(
+  public async resetWorkspaceFeed(
     actor: ProfileActor,
     requestedUserId?: number
-  ): { activities: ActivityItemDto[]; notifications: NotificationItemDto[] } {
+  ): Promise<{ activities: ActivityItemDto[]; notifications: NotificationItemDto[] }> {
     const userId = this.resolveTargetUserId(actor, requestedUserId);
-    this.repository.resetWorkspaceFeed(userId);
+    await this.repository.resetWorkspaceFeed(userId);
     this.logger.info('Workspace feed reset', { userId });
-    return {
-      activities: this.repository.listActivities(userId),
-      notifications: this.repository.listNotifications(userId),
-    };
+    const [activities, notifications] = await Promise.all([
+      this.repository.listActivities(userId),
+      this.repository.listNotifications(userId),
+    ]);
+    return { activities, notifications };
   }
 
-  public recordActivity(userId: number, input: RecordActivityInput): void {
-    this.repository.insertActivity(userId, input);
+  public async recordActivity(userId: number, input: RecordActivityInput): Promise<void> {
+    await this.repository.insertActivity(userId, input);
   }
 
-  public recordNotification(userId: number, input: RecordNotificationInput): void {
-    this.repository.insertNotification(userId, input);
+  public async recordNotification(
+    userId: number,
+    input: RecordNotificationInput
+  ): Promise<void> {
+    await this.repository.insertNotification(userId, input);
   }
 }
-

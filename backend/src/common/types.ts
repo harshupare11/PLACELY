@@ -8,6 +8,8 @@ export interface ModuleRouteMount {
 export interface DatabaseHealth {
   status: 'up' | 'down';
   latencyMs: number;
+  engine?: 'sqlite' | 'mongodb';
+  database?: string | null;
   appliedMigrations?: number;
   error?: string;
 }

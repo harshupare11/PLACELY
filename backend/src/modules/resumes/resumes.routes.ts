@@ -1,18 +1,16 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../common/async-handler.js';
 import type { Logger } from '../../common/logger.js';
-import type { DatabaseClient } from '../../database/client.js';
 import type { AdminService } from '../admin/admin.service.js';
 import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import { createProfileAuthMiddleware } from '../users/users.middleware.js';
 import type { UsersService } from '../users/users.service.js';
 import { ResumesController } from './resumes.controller.js';
-import { ResumesRepository } from './resumes.repository.js';
+import { ResumesMongoRepository } from './resumes.mongodb.repository.js';
 import { ResumesService } from './resumes.service.js';
 
 export interface CreateResumesModuleDeps {
   logger: Logger;
-  dbClient: DatabaseClient;
   adminService: AdminService;
   usersService: UsersService;
   feedRecorder: WorkspaceFeedRecorder;
@@ -20,14 +18,13 @@ export interface CreateResumesModuleDeps {
 
 export function createResumesModule({
   logger,
-  dbClient,
   adminService,
   usersService,
   feedRecorder,
 }: CreateResumesModuleDeps): {
   router: Router;
 } {
-  const repository = new ResumesRepository(dbClient);
+  const repository = new ResumesMongoRepository();
   const service = new ResumesService(
     repository,
     feedRecorder,

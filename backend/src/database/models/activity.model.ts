@@ -31,9 +31,9 @@ const activitySchema = new Schema<ActivityRecord>(
       enum: ['offer', 'interview', 'applied', 'resume', 'status'],
     },
 
-    prefixText: { type: String, required: true, default: '' },
-    highlightText: { type: String, required: true, default: '' },
-    suffixText: { type: String, required: true, default: '' },
+    prefixText: { type: String, required: false, default: '' },
+    highlightText: { type: String, required: false, default: '' },
+    suffixText: { type: String, required: false, default: '' },
 
     timestampLabel: {
       type: String,

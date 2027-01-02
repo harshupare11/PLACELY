@@ -1,19 +1,17 @@
 import { Router } from 'express';
 import { asyncHandler } from '../../common/async-handler.js';
 import type { Logger } from '../../common/logger.js';
-import type { DatabaseClient } from '../../database/client.js';
 import type { AdminService } from '../admin/admin.service.js';
-import { ApplicationsRepository } from '../applications/applications.repository.js';
+import { ApplicationsMongoRepository } from '../applications/applications.mongodb.repository.js';
 import type { WorkspaceFeedRecorder } from '../feed/feed.types.js';
 import { createProfileAuthMiddleware } from '../users/users.middleware.js';
 import type { UsersService } from '../users/users.service.js';
 import { InterviewsController } from './interviews.controller.js';
-import { InterviewsRepository } from './interviews.repository.js';
+import { InterviewsMongoRepository } from './interviews.mongodb.repository.js';
 import { InterviewsService } from './interviews.service.js';
 
 export interface CreateInterviewsModuleDeps {
   logger: Logger;
-  dbClient: DatabaseClient;
   adminService: AdminService;
   usersService: UsersService;
   feedRecorder: WorkspaceFeedRecorder;
@@ -21,16 +19,15 @@ export interface CreateInterviewsModuleDeps {
 
 export function createInterviewsModule({
   logger,
-  dbClient,
   adminService,
   usersService,
   feedRecorder,
 }: CreateInterviewsModuleDeps): {
   router: Router;
-  repository: InterviewsRepository;
+  repository: InterviewsMongoRepository;
 } {
-  const repository = new InterviewsRepository(dbClient);
-  const applicationsRepository = new ApplicationsRepository(dbClient);
+  const repository = new InterviewsMongoRepository();
+  const applicationsRepository = new ApplicationsMongoRepository();
   const service = new InterviewsService(
     repository,
     applicationsRepository,
